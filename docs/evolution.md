@@ -15,10 +15,12 @@ flowchart TD
     I --> J[E8: the save or skip answer must become stable]
     J -- judge alone, no list --> K[E9: repeat reads and a source check make saving usable]
     K --> L[E10: the night job passes a rehearsal]
+    L --> M[E11: check the post and the wiki against sources]
+    M --> N[E12: false claims are caught, wrong pages still hide errors]
     classDef old fill:#e5e7eb,stroke:#6b7280,color:#000;
     classDef now fill:#bfdbfe,stroke:#1d4ed8,color:#000;
     class A,J old;
-    class C,F,G,H,I,K,L now;
+    class C,F,G,H,I,K,L,M,N now;
 ```
 
 Grey is a replaced belief, blue is current, and the uncolored E3 step is narrowed. The direction moved from "ask the user questions" to "bring the user something new".
@@ -140,6 +142,28 @@ Grey is a replaced belief, blue is current, and the uncolored E3 step is narrowe
 | Limit | A folder stood in for the GitHub release. The 3 judged posts were skips, so no new page passed through the full loop. |
 | Status | current |
 | ADR | `docs/saved-posts-pipeline/adr.md` ADR 10 |
+
+### E11 (2026-12-22): The night job is live, and saved claims still need a truth check on both sides
+
+| Line | |
+|---|---|
+| Came from | E10, and the owner's question: how do we know that a post, or the wiki itself, is true? |
+| Evidence | Measured: the first GitHub run passed and found no new posts. Of 250 wiki sections, 24 have a web link and 169 have no link. Four searches limited to official sites each gave a usable primary source. |
+| Against | Three open web searches gave mostly blogs and vendor pages, so "search the web" alone is not a source of truth. |
+| Limit | 7 searches. No fact check is built. The pages saved today are not checked. |
+| Status | current |
+| ADR | `docs/saved-posts-pipeline/adr.md` ADR 10, ADR 11 |
+
+### E12 (2026-12-22): The fact check catches false claims, but it finds a wiki error only on the page that the picker chooses
+
+| Line | |
+|---|---|
+| Came from | E11 |
+| Evidence | Measured on 50 cases. Sonnet 5.6: 4 runs, 10 of 10 false claims caught each time, 7 to 9 of 10 wrong wiki facts corrected, 0 wrong corrections. Haiku for plain claims with Sonnet for disagreements: 2 partial runs, 10 of 10 caught, 8 and 9 corrected, 0 wrong. A planted error on a copy was corrected everywhere on its page, and Undo restored it. |
+| Against | In 2 rehearsals the planted error stayed. First, a filter in `capture_compare.py` removed the conflict. That is fixed. Then the page picker chose a new page. That is open. |
+| Limit | Claude wrote the cases about well-known facts, and the owner has not reviewed them. New topics have fewer official sources: 4 real posts gave 15 claims in one rehearsal and 14 in the next, and all got "author's view" or "unverified". No GitHub run yet. |
+| Status | current |
+| ADR | `docs/saved-posts-pipeline/adr.md` ADR 9, ADR 11 |
 
 ## Open
 

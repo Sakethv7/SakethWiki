@@ -428,3 +428,89 @@ Level 3 is skipped. All steps are new, and this chart shows each failure path. T
 **Consequences.** `gh` must stay signed in on the Mac. The first real run must still prove that `gh` can read a draft release from inside a workflow.
 
 **Given up.** Results arrive up to 1 hour after the Mac wakes. GitHub stops scheduled workflows in a public repo after 60 days without repo activity. The 3-day notification tells you if this happens.
+
+## ADR 11: Check facts against primary sources, and test the post and the wiki equally
+
+Status: accepted and built on 2026-12-22. Not live until the branch is merged and the Tavily key is a GitHub secret.
+
+### Visual Level
+
+Explainer: [adr-11-fact-check.html](../visuals/adr-11-fact-check.html)
+
+```mermaid
+flowchart TD
+    A[Take one claim from the post] --> B{Can a source prove it true or false?}
+    B -- no, it is a view --> C[Save it as the view of the author]
+    B -- yes --> D[Search official docs and papers]
+    D --> E{Does a source settle it?}
+    E -- no, and the wiki disagrees --> F[Keep the wiki text and ask you]
+    E -- no, and the wiki is silent --> G[Save it with the label unverified]
+    E -- yes --> H{Who does the source support?}
+    H -- the post --> I[Save the claim, and correct the wiki if it disagrees]
+    H -- the wiki, or neither --> J[Leave the claim out and record why]
+    H -- both, in different cases --> K[Save both, each with its condition]
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class A,B,C,D,E,G,H,I,K new;
+    class F,J bad;
+```
+
+All steps are new. Red steps are where a claim does not enter the wiki. A disagreement starts a check of both sides, and the wiki does not win because it was there first.
+
+**Context.** Today a claim passes if the post says it. Nothing checks if it is true. If a claim conflicts with a page, the wiki treats its own text as correct. But the wiki is not better sourced than a post: of 250 sections, 24 have a web link, 57 come from private notes, and 169 have no link.
+
+A **primary source** is the origin of a fact: official docs, a paper, a standard or source code.
+
+**Options for the truth.** (a) The knowledge of the model. (b) An open web search. (c) A search limited to official sites that the model names for the subject.
+
+**Choice for the truth.** (c). The model only names where to look. It never decides from memory.
+
+**Evidence.** Three open searches gave mostly blogs, and some came from companies that sell the product in question. Four limited searches each gave a usable official page or paper. One also gave docs for PostgreSQL 7.1, so the check must compare versions.
+
+**Options for the judgment.** (a) Ask "is the post right?". (b) Show both claims as A and B, without saying which one is the wiki.
+
+**Choice for the judgment.** (b), so the model cannot prefer a side. It must return an exact quote for its answer. Code then looks for that quote in the fetched page. No quote means "not settled".
+
+**Why two claims can disagree.**
+
+| Reason | Example | Result |
+|---|---|---|
+| One is wrong | The page has a wrong default value | Correct or leave out the wrong one |
+| Different version or date | True in version 7, changed in version 17 | Save both with the version |
+| Different condition | Fast for reads, slow for writes | Save both with the condition |
+| Different meaning of a word | "Agent" as a process or as a model loop | Save both with the definition |
+| It is a view | "Specs come first" | Save it as a view |
+| Both are wrong | | Correct the wiki and leave out the claim |
+
+**When the wiki corrects itself.** All of these must be true. If one is not, the case goes to the review queue with the evidence.
+
+1. The source is on a fixed list of official sites in `fact_check.py`, and code found its exact quote. Forums, GitHub and arxiv.org are not on the list, because anyone can write there.
+2. The source is about the same version and condition as the wiki text.
+3. The wiki text does not come from a private note. Your own notes can hold context that no public page has. A section with no link counts as not private, because its origin is not recorded.
+4. The judge gives the same answer when A and B change places.
+5. The edits touch only text that is on the page, and the wrong text is gone after them.
+
+A correction copies the page first, so Undo works. The old sentence stays under "Corrections" with the date, the reason and the link.
+
+**Privacy.** The search query comes only from the public post. Text from your wiki never goes to the search service. Some pages come from work notes.
+
+**Labels on the page.** A claim gets a source link, "(author's view)" or "(unverified)". If one claim needs you, the whole post waits in the review queue with the evidence.
+
+**Models.** Haiku 5.5 sorts the claims and judges each claim that the wiki does not disagree with. Sonnet 5.6 judges a disagreement and writes the edits. On claims without a disagreement, the two models gave almost the same answers, and Haiku costs about 14 times less in these runs. Sonnet 5.5 and Sonnet 5 have the same price as Sonnet 5.6, and one run of each gave similar results, so an older Sonnet saves nothing.
+
+The table shows runs with one model for all judging. There were 3 rounds. In each round both models ran on the same code.
+
+| | Haiku 5.5 | Sonnet 5.6 |
+|---|---|---|
+| False claims caught, of 10 | 10, 10, 10 | 10, 10, 10 |
+| Wrong wiki facts corrected, of 10 | 8, 6, 6 | 9, 7, 7 |
+| Wrong corrections | 0 | 0 |
+| Cost of one run | about $0.05 | $0.63 to $0.75 |
+
+Most of the other wrong facts went to "ask". In one Haiku run, one was saved beside the correct fact. Sonnet alone ran once more: 10 caught, 9 corrected, 0 wrong. The mix of the two models ran twice: 10 caught, 8 and 9 corrected, 0 wrong. Those 2 runs stopped before the last 9 and 12 cases, because the Tavily credits ended.
+
+**Test set.** 50 cases in `docs/fact-check/cases.json`: 10 true, 10 false, 10 where the wiki is wrong, 10 where the post is wrong, 6 where both are right, and 4 views. Gate: no wrong correction, and at least 8 of 10 false claims caught. One label was wrong at first: it gave the AWS Lambda limit as 15 minutes. The check answered 30 minutes, and the AWS page confirms it.
+
+**Consequences.** The page shows which facts have a source. Each caught mistake becomes a new test case. Later, a weekly check of saved and rejected posts can propose rule changes. A change must first pass these cases.
+
+**Given up.** More cost and time for each post. A new dependency: without Tavily credits, no post with a fact is saved. A view that sounds like a fact can miss the check, because the sorter decides first. New ideas often have no primary source yet, so many claims will say "unverified". Official docs can also be wrong or favor their own product. A wiki error that no post disagrees with stays hidden.

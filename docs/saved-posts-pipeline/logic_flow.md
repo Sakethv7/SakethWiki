@@ -95,7 +95,21 @@ If the Mac stops between steps 4 and 5, the ledger still says `found`. The next 
 6. Check that all fields exist, and that each link is in the input. Remove a link that is not.
 7. Store the brief under today's date.
 
-## 6. Failures
+## 6. The fact check
+
+It runs in the night job, after the claims are checked against the post and compared with the page.
+
+1. Sort each claim: fact or view. A view gets the label "(author's view)" and skips the next steps.
+2. Name up to 4 official sites for the subject. Write a query from the post only.
+3. Search those sites and fetch the best 3 pages.
+4. If the wiki disagrees, give the model both claims as A and B in random order. If not, give it the one claim.
+5. The model answers for each claim: supported, contradicted or not settled. It adds the exact quote, the version, and the reason for the disagreement.
+6. Code looks for the quote in the fetched page. If it is not there, the answer becomes "not settled".
+7. Before a correction, ask the judge again with A and B in the other order. A different answer becomes "ask".
+8. Apply the table of ADR 11. The result travels to the Mac with the evidence.
+9. The Mac compares the page hash again. If the page changed, it does not correct it, and it puts the case in the review queue.
+
+## 7. Failures
 
 | Failure | What happens | What you see |
 |---|---|---|
@@ -107,6 +121,10 @@ If the Mac stops between steps 4 and 5, the ledger still says `found`. The next 
 | Model call fails | The client retries, then the post waits for tomorrow | Nothing, unless it fails 3 times |
 | An image does not load | The other images and the text are used. If none loads, the post waits for the next run | `failed` in the run output |
 | Page matcher gives no answer | Band is `unknown`, so the post is held | "Needs review" |
+| The search service fails | The post is not judged, and the job fails | A notification. The post is tried again the next night |
+| Search finds no official page | The claim is "not settled" | The label "unverified", or a review if the wiki disagrees |
+| The quote is not in the page | The claim is "not settled" | Same as above |
+| Fact check stops with an error | The post waits for the next night | Nothing |
 | Compare fails | Band is `unknown`, so the post is held | "Needs review" |
 | Understanding update fails | Post is held and the page does not change | "Needs review" |
 | Archive copy fails | Post is held and the page does not change | "Needs review" |

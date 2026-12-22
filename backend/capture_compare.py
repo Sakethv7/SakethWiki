@@ -54,6 +54,14 @@ def _strip_frontmatter(content: str) -> str:
     return re.sub(r"\A---\n.*?\n---\n?", "", content, count=1, flags=re.DOTALL)
 
 
+CORRECTIONS = re.compile(r"(\n## Corrections\n.*?(?=\n## |\Z))", re.DOTALL)
+
+
+def comparable_body(content: str) -> str:
+    """The page without its frontmatter and without the Corrections section, which quotes old wrong text."""
+    return "".join(CORRECTIONS.split(_strip_frontmatter(content))[::2])
+
+
 def find_page_path(slug: str) -> Optional[Path]:
     """Path of the page file for a slug, or None. Searches all vault folders."""
     wanted = {identity.resolve_slug(slug).lower(), identity.slugify(slug).lower()}
@@ -188,7 +196,8 @@ def _diff_claims(claims: list[str], page_body: str) -> list[dict]:
         if verdict == "same" and _containment(_tokens(claim), _tokens(quote or "")) < SAME_SUPPORT_MIN:
             verdict = "new"  # the quote does not support the claim (model picked an unrelated line)
             quote = None
-        if verdict in ("changed", "conflicts") and _containment(_tokens(claim), _tokens(quote or "")) < FLAG_SUPPORT_MIN:
+        shared = max(_containment(_tokens(claim), _tokens(quote or "")), _containment(_tokens(quote or ""), _tokens(claim)))
+        if verdict in ("changed", "conflicts") and shared < FLAG_SUPPORT_MIN:   # a long claim can conflict with a short quote
             verdict, quote = "new", None  # quote is about something else: no evidence for the flag
         if verdict == "same" and not _numbers(claim) <= _numbers(quote):
             verdict = "changed"  # a number in the claim is not in the page text it matched
@@ -220,7 +229,7 @@ def _build_report(item: dict, pick) -> dict:
     path = find_page_path(target)
     if not path:
         return _report("distinct", None, "", score, [], "Target page not found. This will be a new page.")
-    body = _strip_frontmatter(path.read_text(encoding="utf-8"))[:PAGE_CHAR_CAP]
+    body = comparable_body(path.read_text(encoding="utf-8"))[:PAGE_CHAR_CAP]
     thash = page_hash(target)
 
     try:

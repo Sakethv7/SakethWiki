@@ -33,7 +33,7 @@ import saved_posts
 
 LIMIT = 15
 STALE_AFTER = timedelta(days=3)
-SECRETS = ("ANTHROPIC_API_KEY", *saved_posts.X_KEYS, cloud_sync.KEY_NAME)
+SECRETS = ("ANTHROPIC_API_KEY", "TAVILY_API_KEY", *saved_posts.X_KEYS, cloud_sync.KEY_NAME)
 AGENT = "com.saketh.sakethwiki.nightly-apply"
 
 
@@ -62,12 +62,13 @@ def run_cloud() -> dict:
         urls = [u for u in saved_posts.fetch_bookmarks(LIMIT) if _post_id(u) not in known]
         with ThreadPoolExecutor(max_workers=4) as pool:
             new = list(pool.map(saved_posts.review_post, urls))
+        error = next((r["reason"] for r in new if r["reason"].startswith("SearchError")), "")
     except saved_posts.XError as e:
         error = str(e)   # encrypted with the results; the Mac shows it
     judged = [r for r in new if r["action"] != "failed"]   # a failed post is tried again tomorrow
     cloud_sync.upload(cloud_sync.FROM_CLOUD, cloud_sync.encrypt({
         "ran_at": datetime.now(timezone.utc).isoformat(), "error": error, "results": judged + waiting}))
-    return {"new": dict(Counter(r["action"] for r in new)), "waiting_for_mac": len(judged + waiting), "x_error": bool(error)}
+    return {"new": dict(Counter(r["action"] for r in new)), "waiting_for_mac": len(judged + waiting), "service_error": bool(error)}
 
 
 def cloud_main() -> int:
@@ -79,7 +80,7 @@ def cloud_main() -> int:
         print(f"Night job failed: {type(e).__name__}")   # never the message: it can hold wiki text or links
         return 1
     print(json.dumps(counts))
-    return 1 if counts["x_error"] else 0   # a failed run makes GitHub send you an email
+    return 1 if counts["service_error"] else 0   # a failed run makes GitHub send you an email
 
 
 # ── on the Mac ───────────────────────────────────────────────────────────────

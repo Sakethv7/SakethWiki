@@ -32,6 +32,7 @@ from urllib.parse import parse_qsl, quote
 import httpx
 
 import capture_compare
+import fact_check
 import llm_client
 import main as wiki
 import memory_store
@@ -245,6 +246,7 @@ Which claims does the source itself make?
 Keep a claim if the source says it in its text or images, in any wording.
 Drop a claim if it is only general knowledge, advice or an inference that the source does not give, even if it is true.
 A source that only asks a question makes no claim about the answer.
+Drop a claim that comments on the source, for example that the source is wrong or needs a check.
 
 SOURCE
 {source}
@@ -291,15 +293,109 @@ def review_post(url: str) -> dict:
         return {"url": url, "action": "failed", "title": "", "page": "", "reason": f"{type(e).__name__}: {e}"[:200]}
     verdict = item.get("source_verdict", "ingest")
     report = capture_compare.build_report(item, pick=page_match.pick_page)
+    action = decide(verdict, report["band"])
+    reason = report["reason"] if verdict == "ingest" else f"Extractor verdict: {verdict}."
+    if action != "skip" and report["band"] != "unknown":
+        try:
+            action, reason = check_facts(item, report, text)
+        except Exception as e:   # no truth check, no save: tried again the next night
+            return {"url": url, "action": "failed", "title": item["title"], "page": "", "reason": f"{type(e).__name__}: {e}"[:200]}
     return {
         "url": url,
-        "action": decide(verdict, report["band"]),
+        "action": action,
         "title": item["title"],
         "images": len(images),
         "page": report["target_page"] or item["suggested_page"],
-        "reason": report["reason"] if verdict == "ingest" else f"Extractor verdict: {verdict}.",
+        "reason": reason,
         "item": {**item, "url": url, "conflict_report": report},
     }
+
+
+# ── facts ────────────────────────────────────────────────────────────────────
+
+def _is_private(page: str, text: str) -> bool:
+    """True if this page text comes from a private note: its section heading names a source that is not a web link."""
+    sections = re.split(r"(?m)^(?=## \[)", page)
+    private = [bool(re.match(r"## \[.*\]\((?!http)[^)]+\)", s)) for s in sections]
+    found = [i for i, s in enumerate(sections) if capture_compare._norm(text) in capture_compare._norm(s)]
+    # The top of the page is a summary of all sections, so one private section makes it private.
+    return any(private[i] or (i == 0 and any(private)) for i in found) or not found
+
+
+def check_facts(item: dict, report: dict, text: str) -> tuple[str, str]:
+    """Check the claims that are not in the wiki yet. Updates the item and report. Returns (action, reason)."""
+    target = report["target_page"]
+    page = capture_compare.find_page_path(target).read_text(encoding="utf-8") if target else ""
+    claims = report["claims"] or [{"claim": c, "verdict": "new", "page_quote": None} for c in item["summary"]]
+    private = lambda quote: _is_private(page, quote)
+    facts = fact_check.check_post(item["title"], [c for c in claims if c["verdict"] != "same"], text, private)
+    for f in facts:
+        if f["action"] == "correct_wiki":
+            f["edits"] = fact_check.page_edits(page, f, private)
+            if f["edits"]:
+                page = fact_check.apply_edits(page, f["edits"])   # the next correction builds on this one
+            else:
+                f["action"] = "ask"
+    by_claim = {f["claim"]: f for f in facts}
+    dropped = {f["claim"] for f in facts if f["action"] == "leave_out" or (f["action"] == "correct_wiki" and f["post"] != "supported")}
+    kept = [c for c in claims if c["claim"] not in dropped]
+    for c in kept:
+        if c["verdict"] != "same" and by_claim[c["claim"]]["action"] != "ask":
+            c["verdict"] = "new"   # the check settled the disagreement
+    item["facts"] = facts
+    item["summary"] = [c["claim"] for c in kept]
+    if report["claims"]:
+        report["claims"] = kept
+    return _fact_outcome(facts, report)
+
+
+def _fact_outcome(facts: list[dict], report: dict) -> tuple[str, str]:
+    count = Counter(f["action"] for f in facts)
+    notes = [_evidence(f) for f in facts if f["action"] in ("ask", "leave_out", "correct_wiki", "save_both")]
+    reason = " ".join([f"Checked {len(facts)} claim(s): {', '.join(f'{n} {a}' for a, n in count.items())}.", *notes])
+    if count["ask"]:
+        report["reason"] = reason
+        return "hold", reason
+    if set(count) <= {"leave_out"}:
+        return "skip", reason
+    if report["target_page"]:
+        report["band"] = "overlap"
+    return ("append" if report["target_page"] else "create"), reason
+
+
+def _evidence(f: dict) -> str:
+    says = f' Source: "{f["quote"]}" {f["source_url"]}' if f["source_url"] else " No official source settles it."
+    wiki_side = f' The wiki says: "{f["wiki_quote"]}" ({f["wiki"]}).' if f["wiki_quote"] else ""
+    return f'[{f["action"]}] The post says: "{f["claim"]}" ({f["post"]}).{wiki_side}{says}'
+
+
+def labeled(claims: list[str], facts: list[dict]) -> list[str]:
+    """Each claim with its source link, or a label that says how far to trust it."""
+    by_claim = {f["claim"]: f for f in facts}
+    return [c + _label(by_claim[c]) if c in by_claim else c for c in claims]
+
+
+def _label(f: dict) -> str:
+    if f["action"] == "save_as_view":
+        return " *(author's view)*"
+    if f["action"] in ("save", "correct_wiki"):
+        return f" ([source]({f['source_url']}))"
+    if f["action"] == "save_both":
+        return f" ([source]({f['source_url']}){', ' + f['version'] if f['version'] else ''})"
+    return " *(unverified)*"
+
+
+def correct_page(path: Path, facts: list[dict]) -> None:
+    """Apply the corrections, and keep each old text with its evidence under Corrections."""
+    page, today = path.read_text(encoding="utf-8"), datetime.now().date().isoformat()
+    rows = []
+    for f in facts:
+        page = fact_check.apply_edits(page, f["edits"])
+        rows.append(f'- {today}: the page said "{f["wiki_quote"]}". The [official source]({f["source_url"]}) says "{f["quote"]}".')
+    head = "\n## Corrections\n"
+    if head not in page:
+        page = page.rstrip() + "\n" + head
+    wiki.wiki_writer._atomic_write(path, page.rstrip() + "\n" + "\n".join(rows) + "\n")
 
 
 def image_note(result: dict) -> str:
@@ -333,15 +429,35 @@ def _record(row: dict) -> None:
 def save_post(result: dict) -> dict:
     """Write one create or append. Returns the ledger row."""
     item, report = dict(result["item"]), result["item"]["conflict_report"]
-    archive = ""
+    facts, archive = item.get("facts", []), ""
     if result["action"] == "append":
-        target = report["target_page"]
-        archive = str(wiki.wiki_writer._archive_page(capture_compare.find_page_path(target), _vault()).relative_to(_vault()))
-        new = [c["claim"] for c in report["claims"] if c["verdict"] == "new"]
-        item.update(summary=new, resolution="append", suggested_page=target)
-    elif capture_compare.find_page_path(item["suggested_page"]):   # the matcher said this page is about something else
+        return _record_save(result, *_append(item, report, facts))
+    item["summary"] = labeled(item["summary"], facts)
+    if capture_compare.find_page_path(item["suggested_page"]):   # the matcher said this page is about something else
         item["suggested_page"] = wiki.wiki_writer._free_slug(item["suggested_page"])
-    written = wiki.wiki_writer.write_approved(item)
+    return _record_save(result, wiki.wiki_writer.write_approved(item), archive)
+
+
+def _append(item: dict, report: dict, facts: list[dict]) -> tuple[str, str]:
+    """Correct the page, then add the new claims. Returns (page file, archive file)."""
+    target = report["target_page"]
+    path = capture_compare.find_page_path(target)
+    archived = wiki.wiki_writer._archive_page(path, _vault())
+    new = [c["claim"] for c in report["claims"] if c["verdict"] == "new"]
+    written = str(path.relative_to(_vault()))
+    try:
+        corrections = [f for f in facts if f["action"] == "correct_wiki"]
+        if corrections:
+            correct_page(path, corrections)
+        if new:
+            written = wiki.wiki_writer.write_approved({**item, "summary": labeled(new, facts), "resolution": "append", "suggested_page": target})
+    except Exception:
+        path.write_bytes(archived.read_bytes())   # never leave a page half changed
+        raise
+    return written, str(archived.relative_to(_vault()))
+
+
+def _record_save(result: dict, written: str, archive: str) -> dict:
     slug = Path(written).stem
     memory_store.index_page(slug)
     row = {"id": result["url"].rsplit("/", 1)[-1], "url": result["url"], "action": result["action"], "title": result["title"],
@@ -377,6 +493,10 @@ def _refresh(result: dict) -> None:
     report = result["item"]["conflict_report"]
     target = report["target_page"]
     if target and capture_compare.page_hash(target) != report["target_hash"]:
+        if any(f["wiki_quote"] for f in result["item"].get("facts", [])):   # the evidence was about the old page text
+            report["reason"] = "The page changed after the fact check. " + result["reason"]
+            result.update(action="hold", reason=report["reason"])
+            return
         report = capture_compare.build_report(result["item"], pick=lambda _: (target, report["score"]))
         result["item"]["conflict_report"] = report
         result.update(action=decide("ingest", report["band"]), reason=report["reason"])
@@ -384,7 +504,8 @@ def _refresh(result: dict) -> None:
 
 def _queue_for_review(result: dict) -> None:
     """A conflict waits in the normal review queue."""
-    queue_manager.enqueue({**result["item"], "id": str(uuid.uuid4()), "source_type": "tweet",
+    item = result["item"]
+    queue_manager.enqueue({**item, "summary": labeled(item["summary"], item.get("facts", [])), "id": str(uuid.uuid4()), "source_type": "tweet",
                            "queued_at": datetime.now().isoformat()})
 
 

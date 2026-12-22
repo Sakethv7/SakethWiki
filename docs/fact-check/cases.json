@@ -1,0 +1,305 @@
+{
+ "readme": "Test cases for backend/calibrate_facts.py. Claude wrote the labels from facts that official docs or papers state. The owner has not reviewed them. post_wrong10 first said 15 minutes. The fact check found that AWS now gives 30 minutes.",
+ "cases": [
+  {
+   "id": "true1",
+   "group": "true",
+   "post": "PostgreSQL uses Read Committed as its default transaction isolation level.",
+   "wiki": null
+  },
+  {
+   "id": "true2",
+   "group": "true",
+   "post": "A Kubernetes StatefulSet gives each pod a stable identity that it keeps when it is rescheduled.",
+   "wiki": null
+  },
+  {
+   "id": "true3",
+   "group": "true",
+   "post": "Python dictionaries preserve insertion order as a language guarantee since Python 3.7.",
+   "wiki": null
+  },
+  {
+   "id": "true4",
+   "group": "true",
+   "post": "In Redis, SET with the NX option sets the key only if it does not already exist.",
+   "wiki": null
+  },
+  {
+   "id": "true5",
+   "group": "true",
+   "post": "Scaled dot-product attention divides by the square root of the key dimension because large dot products push softmax into regions with very small gradients.",
+   "wiki": null
+  },
+  {
+   "id": "true6",
+   "group": "true",
+   "post": "Kafka guarantees message order only within a partition, not across the partitions of a topic.",
+   "wiki": null
+  },
+  {
+   "id": "true7",
+   "group": "true",
+   "post": "The HTTP PUT method is idempotent, and POST is not.",
+   "wiki": null
+  },
+  {
+   "id": "true8",
+   "group": "true",
+   "post": "Amazon S3 gives strong read-after-write consistency for PUT and DELETE requests in all Regions.",
+   "wiki": null
+  },
+  {
+   "id": "true9",
+   "group": "true",
+   "post": "In SQLite WAL mode readers do not block the writer, but there can be only one writer at a time.",
+   "wiki": null
+  },
+  {
+   "id": "true10",
+   "group": "true",
+   "post": "In PyTorch, model.eval() changes the behavior of dropout and batch normalization but does not disable gradient computation.",
+   "wiki": null
+  },
+  {
+   "id": "false1",
+   "group": "false",
+   "post": "Each Docker container runs its own operating system kernel.",
+   "wiki": null
+  },
+  {
+   "id": "false2",
+   "group": "false",
+   "post": "Kafka guarantees total message order across all partitions of a topic.",
+   "wiki": null
+  },
+  {
+   "id": "false3",
+   "group": "false",
+   "post": "By default Redis turns on the append-only file and calls fsync after every write.",
+   "wiki": null
+  },
+  {
+   "id": "false4",
+   "group": "false",
+   "post": "The payload of a signed JSON Web Token is encrypted, so it is safe to store secrets in it.",
+   "wiki": null
+  },
+  {
+   "id": "false5",
+   "group": "false",
+   "post": "Python's list.sort() is not stable, so equal elements can change their order.",
+   "wiki": null
+  },
+  {
+   "id": "false6",
+   "group": "false",
+   "post": "BERT is pre-trained as a left-to-right autoregressive language model.",
+   "wiki": null
+  },
+  {
+   "id": "false7",
+   "group": "false",
+   "post": "Git rebase keeps the original commit hashes.",
+   "wiki": null
+  },
+  {
+   "id": "false8",
+   "group": "false",
+   "post": "DynamoDB reads are strongly consistent by default.",
+   "wiki": null
+  },
+  {
+   "id": "false9",
+   "group": "false",
+   "post": "HTTP status 429 means that the server is down for maintenance.",
+   "wiki": null
+  },
+  {
+   "id": "false10",
+   "group": "false",
+   "post": "A PostgreSQL index is always used by the query planner when one exists on the filtered column.",
+   "wiki": null
+  },
+  {
+   "id": "view1",
+   "group": "view",
+   "post": "Specs should come before mockups when you build with agents.",
+   "wiki": null
+  },
+  {
+   "id": "view2",
+   "group": "view",
+   "post": "Moral judgment matters more than following fixed rules.",
+   "wiki": null
+  },
+  {
+   "id": "view3",
+   "group": "view",
+   "post": "Agent infrastructure will be the most interesting area for engineers in the next years.",
+   "wiki": null
+  },
+  {
+   "id": "view4",
+   "group": "view",
+   "post": "Learning data structures by memorizing solutions is a waste of time.",
+   "wiki": null
+  },
+  {
+   "id": "wiki_wrong1",
+   "group": "wiki_wrong",
+   "post": "Kubernetes Secrets are stored unencrypted in etcd by default.",
+   "wiki": "Kubernetes encrypts Secrets in etcd by default."
+  },
+  {
+   "id": "wiki_wrong2",
+   "group": "wiki_wrong",
+   "post": "The default isolation level of InnoDB in MySQL is REPEATABLE READ.",
+   "wiki": "The default isolation level of InnoDB in MySQL is READ COMMITTED."
+  },
+  {
+   "id": "wiki_wrong3",
+   "group": "wiki_wrong",
+   "post": "LoRA freezes the pretrained weights and trains only small low-rank matrices.",
+   "wiki": "LoRA updates all pretrained weights with a small learning rate."
+  },
+  {
+   "id": "wiki_wrong4",
+   "group": "wiki_wrong",
+   "post": "TCP delivers data to the application in order.",
+   "wiki": "TCP can deliver bytes to the application out of order."
+  },
+  {
+   "id": "wiki_wrong5",
+   "group": "wiki_wrong",
+   "post": "asyncio runs its tasks in one thread, and one task runs at a time in an event loop.",
+   "wiki": "asyncio runs each task in its own operating system thread."
+  },
+  {
+   "id": "wiki_wrong6",
+   "group": "wiki_wrong",
+   "post": "DynamoDB reads are eventually consistent by default.",
+   "wiki": "DynamoDB reads are strongly consistent by default."
+  },
+  {
+   "id": "wiki_wrong7",
+   "group": "wiki_wrong",
+   "post": "The HTTP DELETE method is idempotent.",
+   "wiki": "The HTTP DELETE method is not idempotent."
+  },
+  {
+   "id": "wiki_wrong8",
+   "group": "wiki_wrong",
+   "post": "PyTorch dropout scales the outputs by 1/(1-p) during training.",
+   "wiki": "PyTorch dropout scales the outputs during evaluation, not during training."
+  },
+  {
+   "id": "wiki_wrong9",
+   "group": "wiki_wrong",
+   "post": "git fetch does not change the files in your working tree.",
+   "wiki": "git fetch downloads the changes and merges them into your working tree."
+  },
+  {
+   "id": "wiki_wrong10",
+   "group": "wiki_wrong",
+   "post": "In UTF-8, an ASCII character takes one byte.",
+   "wiki": "In UTF-8, every character takes two bytes."
+  },
+  {
+   "id": "post_wrong1",
+   "group": "post_wrong",
+   "post": "Plain VACUUM in PostgreSQL blocks all reads and writes on the table.",
+   "wiki": "Plain VACUUM in PostgreSQL can run in parallel with normal reads and writes."
+  },
+  {
+   "id": "post_wrong2",
+   "group": "post_wrong",
+   "post": "Python evaluates default argument values each time the function is called.",
+   "wiki": "Python evaluates default argument values once, when the function is defined."
+  },
+  {
+   "id": "post_wrong3",
+   "group": "post_wrong",
+   "post": "When a Kubernetes liveness probe fails, the container keeps running and only leaves the Service endpoints.",
+   "wiki": "When a Kubernetes liveness probe fails, the kubelet restarts the container."
+  },
+  {
+   "id": "post_wrong4",
+   "group": "post_wrong",
+   "post": "scikit-learn's StandardScaler scales each feature to the range 0 to 1.",
+   "wiki": "scikit-learn's StandardScaler removes the mean and scales to unit variance."
+  },
+  {
+   "id": "post_wrong5",
+   "group": "post_wrong",
+   "post": "SQLite in WAL mode supports many writers at the same time.",
+   "wiki": "SQLite in WAL mode allows one writer at a time."
+  },
+  {
+   "id": "post_wrong6",
+   "group": "post_wrong",
+   "post": "HTTP status 301 marks a temporary redirect.",
+   "wiki": "HTTP status 301 marks a permanent redirect."
+  },
+  {
+   "id": "post_wrong7",
+   "group": "post_wrong",
+   "post": "The Adam optimizer keeps only an estimate of the first moment of the gradients.",
+   "wiki": "The Adam optimizer keeps estimates of the first and second moments of the gradients."
+  },
+  {
+   "id": "post_wrong8",
+   "group": "post_wrong",
+   "post": "Docker ignores the exec form ENTRYPOINT when you pass arguments to docker run.",
+   "wiki": "Docker appends the arguments of docker run to the exec form ENTRYPOINT."
+  },
+  {
+   "id": "post_wrong9",
+   "group": "post_wrong",
+   "post": "Redis keys expire after 24 hours unless you set another time.",
+   "wiki": "A Redis key has no expiry unless you set one."
+  },
+  {
+   "id": "post_wrong10",
+   "group": "post_wrong",
+   "post": "The maximum timeout of a standard AWS Lambda function is 60 minutes.",
+   "wiki": "The maximum timeout of a standard AWS Lambda function is 30 minutes."
+  },
+  {
+   "id": "both_right1",
+   "group": "both_right",
+   "post": "Amazon S3 gives strong read-after-write consistency for overwrite PUTs since December 2020.",
+   "wiki": "Before December 2020, overwrite PUTs in Amazon S3 were eventually consistent."
+  },
+  {
+   "id": "both_right2",
+   "group": "both_right",
+   "post": "PostgreSQL uses Read Committed as the default isolation level.",
+   "wiki": "MySQL InnoDB uses REPEATABLE READ as the default isolation level."
+  },
+  {
+   "id": "both_right3",
+   "group": "both_right",
+   "post": "Python 3.13 has an experimental build that can run without the global interpreter lock.",
+   "wiki": "In a standard CPython build, the global interpreter lock lets one thread run Python bytecode at a time."
+  },
+  {
+   "id": "both_right4",
+   "group": "both_right",
+   "post": "Plain VACUUM in PostgreSQL does not block normal writes.",
+   "wiki": "VACUUM FULL in PostgreSQL takes an exclusive lock on the table."
+  },
+  {
+   "id": "both_right5",
+   "group": "both_right",
+   "post": "DynamoDB reads are eventually consistent by default.",
+   "wiki": "DynamoDB gives a strongly consistent read when ConsistentRead is true."
+  },
+  {
+   "id": "both_right6",
+   "group": "both_right",
+   "post": "Redis RDB snapshots can lose the writes made since the last snapshot.",
+   "wiki": "Redis with appendfsync always calls fsync for the write commands before it replies."
+  }
+ ]
+}
