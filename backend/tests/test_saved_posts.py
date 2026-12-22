@@ -154,6 +154,7 @@ def test_images_come_from_the_post_and_its_quote_and_a_bad_one_is_skipped(monkey
 
 @pytest.mark.parametrize("chars,read", [(50, True), (5000, False)])
 def test_only_posts_without_much_text_have_their_images_read(monkeypatch, chars, read):
+    monkeypatch.setattr(saved_posts, "check_facts", lambda *a: ("create", "checked"))   # no paid calls in tests
     got = {}
 
     def extract(text, images, url, pages):
@@ -298,3 +299,10 @@ def test_a_post_with_no_claims_of_its_own_is_skipped(monkeypatch):
     monkeypatch.setattr(saved_posts, "extract_useful", lambda *a: {"title": "t", "source_verdict": "ingest", "summary": ["made up"]})
     monkeypatch.setattr(saved_posts.llm_client, "complete", lambda **kw: '{"stated": []}')
     assert saved_posts.review_post(URL)["action"] == "skip"
+
+
+def test_a_stub_summary_at_the_end_of_a_page_is_replaced():
+    stub = "---\nentry_count: 0\nlast_updated: 2026-01-01\n---\n\n> **Current understanding** 🔵\n> Stub — no entries yet.\n> *Created from health check: x*\n"
+    evolution = {"evolution_type": "extends", "evolution_reason": "r", "updated_understanding": "Real summary."}
+    page = saved_posts.wiki.wiki_writer._evolve_page(stub, "## [New](u) · 2026-01-02\n\n- Claim.\n", {}, evolution)
+    assert "Real summary." in page and "Stub" not in page and "- Claim." in page

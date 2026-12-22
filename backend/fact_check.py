@@ -23,7 +23,7 @@ import llm_client
 
 SORT_MODEL = "claude-haiku-5-5"
 CLAIM_MODEL = "claude-haiku-5-5"      # judges a claim that the wiki does not disagree with
-CONFLICT_MODEL = "claude-sonnet-5-6"   # judges the post against the wiki, and writes the edits
+CONFLICT_MODEL = "claude-sonnet-5-6"   # judges the post against the wiki, confirms a rejection, and writes the edits
 MAX_SITES = 4
 MAX_PAGES = 3
 PASSAGE_CHARS = 1200
@@ -164,14 +164,14 @@ _BOTH = """The two statements were found to disagree. Say why:
 """
 
 
-def judge(statements: list[str], pages: list[dict]) -> dict:
+def judge(statements: list[str], pages: list[dict], model: str) -> dict:
     """Judge one or two statements. The answer is not_settled unless its quote is really in the source."""
     unsettled = {"verdicts": ["not_settled"] * len(statements), "why": "", "url": "", "quote": "", "version": ""}
     if not pages:
         return unsettled
     two = len(statements) == 2
     about = " ".join(statements)
-    raw = llm_client.complete(task="fact_judge", model=CONFLICT_MODEL if two else CLAIM_MODEL, max_tokens=4000, messages=[{"role": "user", "content": _JUDGE_PROMPT.format(
+    raw = llm_client.complete(task="fact_judge", model=model, max_tokens=4000, messages=[{"role": "user", "content": _JUDGE_PROMPT.format(
         statements="\n".join(f"STATEMENT {n}: {s}" for n, s in zip("AB", statements)),
         sources="\n\n".join(f"--- SOURCE {i}: {p['url']}\n{_passages(p['text'], about)}" for i, p in enumerate(pages, 1)),
         both=_BOTH if two else "",
@@ -218,6 +218,8 @@ def check_claim(claim: str, plan: dict, wiki_quote: Optional[str] = None, privat
     # The judge must not know which statement is the wiki, so the order depends on the text.
     wiki_first = bool(wiki_quote) and int(hashlib.sha256(claim.encode()).hexdigest(), 16) % 2 == 1
     found = _judge_pair(claim, wiki_quote, pages, wiki_first)
+    if not wiki_quote and found["post"] == "contradicted":   # the small model rejects a long claim for one detail
+        found = _judge_pair(claim, None, pages, False, CONFLICT_MODEL)
     action = decide("fact", found["post"], found["wiki"], found["why_different"], is_trusted(found["source_url"]) and not private)
     if action == "correct_wiki":   # the only action that changes old text: ask again in the other order
         again = _judge_pair(claim, wiki_quote, pages, not wiki_first)
@@ -226,9 +228,9 @@ def check_claim(claim: str, plan: dict, wiki_quote: Optional[str] = None, privat
     return {**result, **found, "action": action}
 
 
-def _judge_pair(claim: str, wiki_quote: Optional[str], pages: list[dict], wiki_first: bool) -> dict:
+def _judge_pair(claim: str, wiki_quote: Optional[str], pages: list[dict], wiki_first: bool, model: str = "") -> dict:
     statements = [claim] if not wiki_quote else [wiki_quote, claim] if wiki_first else [claim, wiki_quote]
-    j = judge(statements, pages)
+    j = judge(statements, pages, model or (CONFLICT_MODEL if wiki_quote else CLAIM_MODEL))
     verdicts = j["verdicts"][::-1] if wiki_first else j["verdicts"]
     return {"post": verdicts[0], "wiki": verdicts[1] if wiki_quote else None, "why_different": j["why"],
             "version": j["version"], "source_url": j["url"], "quote": j["quote"]}

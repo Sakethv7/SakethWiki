@@ -105,7 +105,7 @@ It runs in the night job, after the claims are checked against the post and comp
 4. If the wiki disagrees, give the model both claims as A and B in random order. If not, give it the one claim.
 5. The model answers for each claim: supported, contradicted or not settled. It adds the exact quote, the version, and the reason for the disagreement.
 6. Code looks for the quote in the fetched page. If it is not there, the answer becomes "not settled".
-7. Before a correction, ask the judge again with A and B in the other order. A different answer becomes "ask".
+7. Before a claim is left out, Sonnet judges it again. If Sonnet does not agree, its answer counts. Before a correction, ask the judge again with A and B in the other order. A different answer becomes "ask".
 8. Apply the table of ADR 11. The result travels to the Mac with the evidence.
 9. The Mac compares the page hash again. If the page changed, it does not correct it, and it puts the case in the review queue.
 

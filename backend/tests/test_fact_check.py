@@ -67,17 +67,24 @@ def test_text_after_the_json_is_ignored():
     assert fact_check._json('Here: {"a": {"b": 1}}\n\nNote: {x}') == {"a": {"b": 1}}
 
 
-def test_only_a_disagreement_uses_the_larger_model(monkeypatch):
-    used = []
+@pytest.mark.parametrize("wiki,answers,models,action", [
+    (None, ["supported"], ["CLAIM"], "save"),
+    (None, ["contradicted", "contradicted"], ["CLAIM", "CONFLICT"], "leave_out"),
+    (None, ["contradicted", "supported"], ["CLAIM", "CONFLICT"], "save"),
+    (None, ["contradicted", "not_settled"], ["CLAIM", "CONFLICT"], "save_unverified"),
+    ("wiki text", ["not_settled"], ["CONFLICT"], "ask"),
+])
+def test_the_larger_model_judges_disagreements_and_confirms_rejections(monkeypatch, wiki, answers, models, action):
+    used, left = [], list(answers)
 
     def complete(**kw):
         used.append(kw["model"])
-        return json.dumps({"A": "not_settled", "B": "not_settled", "source": 0, "quote": ""})
+        a = left.pop(0)
+        return json.dumps({"A": a, "B": a, "source": 1, "quote": QUOTE})
     monkeypatch.setattr(fact_check.llm_client, "complete", complete)
-    pages = [{"url": SITE, "text": SOURCE}]
-    fact_check.judge(["one"], pages)
-    fact_check.judge(["one", "two"], pages)
-    assert used == [fact_check.CLAIM_MODEL, fact_check.CONFLICT_MODEL]
+    monkeypatch.setattr(fact_check, "search", lambda query, sites: [{"url": SITE, "text": SOURCE}])
+    assert fact_check.check_claim("c", FACT, wiki)["action"] == action
+    assert used == [getattr(fact_check, f"{m}_MODEL") for m in models]
 
 
 def _by_text(monkeypatch, wrong, flip_second=False):

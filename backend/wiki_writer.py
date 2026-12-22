@@ -352,7 +352,7 @@ def _evolve_page(existing: str, section: str, item: dict, evolution: dict) -> st
     # Replace existing understanding block if present, otherwise insert after page heading
     if re.search(r"> \*\*Current understanding", existing):
         existing = re.sub(
-            r"> \*\*Current understanding\*\*.*?(?=\n\n|\n##)",
+            r"> \*\*Current understanding\*\*.*?(?=\n\n|\n##|\n?\Z)",
             understanding_block,
             existing, count=1, flags=re.DOTALL,
         )
