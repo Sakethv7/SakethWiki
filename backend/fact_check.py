@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 from urllib.parse import urlparse
@@ -28,6 +29,7 @@ MAX_SITES = 4
 MAX_PAGES = 3
 PASSAGE_CHARS = 1200
 PASSAGES_PER_PAGE = 4
+MAX_SEARCHES = 30   # for one run. A search costs 2 Tavily credits, which is $0.016
 
 # Only these can correct the wiki alone. The model names other sites too, and a
 # post could steer that choice, so evidence from other sites goes to the owner.
@@ -49,6 +51,24 @@ OPEN_HOSTS = ("github.com", "gist.github.com", "discuss.", "forum", "lists.", "c
 
 class SearchError(Exception):
     """The search service failed, so nothing can be judged now."""
+
+
+class SearchLimit(Exception):
+    """The run has too few searches left for this post. It waits for the next night."""
+
+
+_reserved = 0
+_reserve_lock = threading.Lock()   # the posts of a night run in parallel
+
+
+def reserve_searches(count: int) -> bool:
+    """Take searches from the limit of this run. False, and nothing taken, if they do not fit."""
+    global _reserved
+    with _reserve_lock:
+        if _reserved + count > MAX_SEARCHES:
+            return False
+        _reserved += count
+        return True
 
 
 # ── 1. sort ──────────────────────────────────────────────────────────────────
@@ -242,6 +262,10 @@ def check_post(title: str, claims: list[dict], post_text: str, private_quote=lam
     linked = {_host(u) for u in re.findall(r"https?://[^\s)\]>\"']+", post_text)}
     for plan in plans:
         plan["sites"] = [s for s in plan["sites"] if s not in linked or s == "arxiv.org" or any(s == t.partition("/")[0] for t in TRUSTED_SITES)]
+
+    needed = sum(p["kind"] == "fact" and bool(p["query"] and p["sites"]) for p in plans)
+    if not reserve_searches(needed):
+        raise SearchLimit(f"{needed} searches do not fit in the limit of {MAX_SEARCHES}")
 
     def one(pair):
         c, plan = pair

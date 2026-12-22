@@ -246,8 +246,16 @@ Return ONLY a JSON object with exactly these fields:
 {{
   "evolution_type": "<extends|refines|supersedes|duplicates|contradicts>",
   "evolution_reason": "<one crisp sentence: why/how the understanding changes, or why it's a duplicate>",
-  "updated_understanding": "<1-2 sentences: the BEST current synthesis of this concept incorporating both old and new info. Write as a confident statement of understanding, not a summary of sources.>"
+  "updated_understanding": "<1-3 sentences: the BEST current synthesis of this concept incorporating both old and new info.>"
 }}
+
+How sure updated_understanding may sound:
+- A bullet that ends with a source link is a checked fact. State it plainly.
+- A bullet marked (unverified) is not proven. A bullet marked (author's view) is an opinion.
+- Each sentence that uses such a bullet must say so in its own words, for example "One post claims that ... (not verified)" or "One author advises ...".
+- If most new bullets are marked, start updated_understanding with "According to one post, not verified:" or "One author argues that".
+- Keep any such wording that the page already uses.
+- Do not copy the marks or the links, and do not count claims.
 
 Definitions:
 - extends: genuinely new angle, depth, or sub-topic not covered before
@@ -261,8 +269,8 @@ Be strict about duplicates — if the core insight is already captured, call it 
     try:
         raw = llm_client.complete(
             task="evolution_classify",
-            model="claude-haiku-4-5-20251001",
-            max_tokens=400,
+            model="claude-haiku-5-5",   # 4.5 stated unverified claims as facts in 3 of 8 summaries
+            max_tokens=1500,
             messages=[{"role": "user", "content": prompt}],
             expect_json=True,
             required_json_keys=["evolution_type", "evolution_reason", "updated_understanding"],
@@ -279,7 +287,7 @@ Be strict about duplicates — if the core insight is already captured, call it 
     except Exception:
         # Fallback: always extend on error — never drop content, and keep the old understanding
         old = re.search(r"> \*\*Current understanding[^\n]*\n((?:>.*\n?)+)", _strip_frontmatter(existing_content))
-        kept = " ".join(l[1:].strip() for l in old.group(1).splitlines() if not l.startswith("> *—")).strip() if old else ""
+        kept = " ".join(l[1:].strip() for l in old.group(1).splitlines() if not l.startswith(("> *—", "> *Claims on this page"))).strip() if old else ""
         return {
             "evolution_type": "extends",
             "evolution_reason": "new source added",
@@ -370,7 +378,26 @@ def _evolve_page(existing: str, section: str, item: dict, evolution: dict) -> st
     elif evo_type == "contradicts":
         section = f"⚠️ *CONTRADICTION flagged — review manually: {evo_reason}*\n\n" + section
 
-    return existing.rstrip() + "\n\n" + section + "\n"
+    return _with_trust_line(existing.rstrip() + "\n\n" + section + "\n")
+
+
+# ── how far to trust a page ───────────────────────────────────────────────────
+
+def trust_line(page: str) -> str:
+    """Count the labels of the claims. Made in code, so a model cannot change it."""
+    sections = [s for s in re.split(r"(?m)^(?=## )", _strip_frontmatter(page))[1:] if not s.startswith(("## Corrections", "## Related"))]
+    claims = [line for s in sections for line in s.splitlines() if line.startswith("- ")]
+    source = sum("([source](" in c for c in claims)
+    unverified = sum("*(unverified)*" in c for c in claims)
+    views = sum("*(author's view)*" in c for c in claims)
+    return (f"> *Claims on this page: {source} with a source, {unverified} unverified, {views} author's views, "
+            f"{len(claims) - source - unverified - views} not checked.*")
+
+
+def _with_trust_line(page: str) -> str:
+    """Write the counts below the summary, in place of older counts."""
+    page = re.sub(r"(?m)^> \*Claims on this page:.*\n", "", page)
+    return re.sub(r"> \*\*Current understanding\*\*.*\n(?:>(?! \*—).*\n)*", lambda m: m.group(0) + trust_line(page) + "\n", page, count=1)
 
 
 # ── page creation ─────────────────────────────────────────────────────────────
@@ -403,7 +430,7 @@ entry_count: 1
 > *— created {today} · initial entry*
 
 """
-    return frontmatter + section + "\n"
+    return _with_trust_line(frontmatter + section + "\n")
 
 
 # ── section formatting ────────────────────────────────────────────────────────
@@ -449,7 +476,7 @@ def _summary_to_table(summary_bullets: list[str]) -> str:
     - Right: why-it-matters / mechanism
     """
     rows = []
-    for b in (summary_bullets or [])[:6]:
+    for b in summary_bullets or []:
         text = " ".join(str(b).split())
         if not text:
             continue
@@ -584,6 +611,7 @@ def _write_source_record(item: dict, evolution: dict = None) -> None:
         if open_questions:
             deep_section += f"\n### Open Questions\n{chr(10).join(f'- {q}' for q in open_questions)}\n"
 
+    clip = f"\n**Not watched:** a clip of {item['clip_seconds']} s" if item.get("clip_seconds") else ""
     evo_section = ""
     if evolution:
         evo_type   = evolution.get("evolution_type", "")
@@ -603,7 +631,7 @@ deep_research: {bool(lenses)}
 # {item.get('title', 'Untitled')}
 
 **URL:** {source_url}
-**Date ingested:** {today}
+**Date ingested:** {today}{clip}
 
 ## Summary
 {chr(10).join(f"- {b}" for b in item.get('summary', []))}

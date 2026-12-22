@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ADR 12 to 15: read the whole post</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1c1917; --line: #78716c;
+    --old-fill: #f5f5f4; --old-stroke: #a8a29e;
+    --new-fill: #dbeafe; --new-stroke: #2563eb;
+    --bad-fill: #fee2e2; --bad-stroke: #dc2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1917; --fg: #f5f5f4; --line: #a8a29e;
+      --old-fill: #292524; --old-stroke: #78716c;
+      --new-fill: #1e3a5f; --new-stroke: #60a5fa;
+      --bad-fill: #4c1d1d; --bad-stroke: #f87171;
+    }
+  }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p { margin: 0 0 8px; }
+  svg { width: 100%; height: auto; display: block; }
+  text { fill: var(--fg); font-size: 12px; text-anchor: middle; dominant-baseline: middle; }
+  .lbl { font-size: 11px; fill: var(--line); }
+  .old { fill: var(--old-fill); stroke: var(--old-stroke); stroke-width: 1.5; }
+  .new { fill: var(--new-fill); stroke: var(--new-stroke); stroke-width: 1.5; }
+  .bad { fill: var(--bad-fill); stroke: var(--bad-stroke); stroke-width: 1.5; }
+  .e { stroke: var(--line); stroke-width: 1.5; fill: none; marker-end: url(#a); }
+  .eb { stroke: var(--bad-stroke); stroke-width: 1.5; fill: none; marker-end: url(#ab); }
+  .ab { fill: var(--bad-stroke); } .aa { fill: var(--line); }
+  .dot { font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Read the whole post, and say how sure the page is</h1>
+<p>Read from the top. Grey exists today. Blue is new or changed. Red is the failure path.</p>
+<svg viewBox="0 0 800 898" role="img" aria-label="Flowchart of the whole post change">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="aa" d="M0 0L10 5L0 10z"/></marker>
+<marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ab" d="M0 0L10 5L0 10z"/></marker>
+</defs>
+<rect class="new" x="280" y="10" width="240" height="44" rx="8"/>
+<text x="400.0" y="24.0">Load the bookmark and the</text>
+<text x="400.0" y="40.0">other posts of its author</text>
+<path class="e" d="M400 54V74"/>
+<path class="new" d="M400 74.0L530.0 108L400 142.0L270.0 108z"/>
+<text x="400" y="100.0">Did the thread and</text>
+<text x="400" y="116.0">a photo load?</text>
+<rect class="bad" x="20" y="86" width="190" height="44" rx="8"/>
+<text x="115.0" y="100.0">Save nothing, and try</text>
+<text x="115.0" y="116.0">again the next night</text>
+<path class="eb" d="M270 108H210"/>
+<text class="lbl" x="240" y="99">no</text>
+<path class="e" d="M400 142V164"/>
+<text class="lbl" x="418" y="153">yes</text>
+<path class="new" d="M400 164.0L530.0 198L400 232.0L270.0 198z"/>
+<text x="400" y="190.0">Is a post of this</text>
+<text x="400" y="206.0">thread already handled?</text>
+<rect class="new" x="600" y="176" width="190" height="44" rx="8"/>
+<text x="695.0" y="190.0">Skip it and</text>
+<text x="695.0" y="206.0">record why</text>
+<path class="e" d="M530 198H600"/>
+<text class="lbl" x="565" y="189">yes</text>
+<path class="e" d="M400 232V254"/>
+<text class="lbl" x="416" y="243">no</text>
+<rect class="new" x="280" y="254" width="240" height="44" rx="8"/>
+<text x="400.0" y="268.0">Read all text and up to 8 photos,</text>
+<text x="400.0" y="284.0">and note a clip</text>
+<path class="e" d="M400 298V318"/>
+<rect class="new" x="280" y="318" width="240" height="44" rx="8"/>
+<text x="400.0" y="332.0">Write one point for each idea,</text>
+<text x="400.0" y="348.0">10 at most</text>
+<path class="e" d="M400 362V382"/>
+<rect class="old" x="280" y="382" width="240" height="44" rx="8"/>
+<text x="400.0" y="396.0">Drop points that the</text>
+<text x="400.0" y="412.0">author did not make</text>
+<path class="e" d="M400 426V446"/>
+<path class="old" d="M400 446.0L530.0 480L400 514.0L270.0 480z"/>
+<text x="400" y="472.0">Is a useful</text>
+<text x="400" y="488.0">point left?</text>
+<rect class="new" x="600" y="458" width="190" height="44" rx="8"/>
+<text x="695.0" y="472.0">Skip it, and say if a</text>
+<text x="695.0" y="488.0">clip was not watched</text>
+<path class="e" d="M530 480H600"/>
+<text class="lbl" x="565" y="471">no</text>
+<path class="e" d="M400 514V536"/>
+<text class="lbl" x="418" y="525">yes</text>
+<path class="new" d="M400 536.0L530.0 570L400 604.0L270.0 570z"/>
+<text x="400" y="562.0">Do its facts fit in the</text>
+<text x="400" y="578.0">30 searches of tonight?</text>
+<path class="eb" d="M270 570H115V130"/>
+<text class="lbl" x="240" y="561">no</text>
+<path class="e" d="M400 604V626"/>
+<text class="lbl" x="418" y="615">yes</text>
+<rect class="old" x="280" y="626" width="240" height="44" rx="8"/>
+<text x="400.0" y="640.0">Check the facts, then save</text>
+<text x="400.0" y="656.0">each point with its label</text>
+<path class="e" d="M400 670V690"/>
+<path class="old" d="M400 690.0L530.0 724L400 758.0L270.0 724z"/>
+<text x="400" y="716.0">Did the model write</text>
+<text x="400" y="732.0">a new summary?</text>
+<rect class="bad" x="20" y="702" width="190" height="44" rx="8"/>
+<text x="115.0" y="716.0">Keep the</text>
+<text x="115.0" y="732.0">old summary</text>
+<path class="eb" d="M270 724H210"/>
+<text class="lbl" x="240" y="715">no</text>
+<path class="e" d="M400 758V780"/>
+<text class="lbl" x="418" y="769">yes</text>
+<rect class="new" x="280" y="780" width="240" height="44" rx="8"/>
+<text x="400.0" y="794.0">Name views and unverified</text>
+<text x="400.0" y="810.0">points in the summary</text>
+<path class="e" d="M400 824V844"/>
+<rect class="new" x="280" y="844" width="240" height="44" rx="8"/>
+<text x="400.0" y="858.0">Count the labels in code, and</text>
+<text x="400.0" y="874.0">write them below the summary</text>
+<path class="e" d="M115 746V866H280"/>
+</svg>
+<p><span style="color:var(--old-stroke)">■</span> exists today &nbsp; <span style="color:var(--new-stroke)">■</span> new or changed &nbsp; <span style="color:var(--bad-stroke)">■</span> failure path</p>
+<p>The photo question applies only to a post with photos. A post that waits for searches is lost if 15 newer bookmarks arrive before its turn.</p>
+</main>
+</body>
+</html>

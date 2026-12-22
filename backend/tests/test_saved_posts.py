@@ -4,6 +4,10 @@ from fastapi import HTTPException
 import saved_posts
 
 
+def _post(post_id, text, author="me"):
+    return {"id": str(post_id), "text": text, "author": {"id": author, "screen_name": author}}
+
+
 @pytest.mark.parametrize("verdict,band,action", [
     ("reject", "distinct", "skip"),
     ("source_only", "distinct", "skip"),
@@ -68,16 +72,15 @@ def test_only_a_short_post_follows_its_link():
 def test_one_bad_post_reports_and_does_not_raise(monkeypatch):
     def gone(url):
         raise HTTPException(404, "Tweet not found or private")
-    monkeypatch.setattr(saved_posts.wiki, "_fetch_url", gone)
+    monkeypatch.setattr(saved_posts, "read_thread", gone)
     assert saved_posts.review_post("https://x.com/i/status/1")["action"] == "failed"
 
 
 def test_extractor_rejection_is_a_skip(monkeypatch):
     def reject(*a, **k):
         raise HTTPException(400, "Content rejected: hype")
-    monkeypatch.setattr(saved_posts.wiki, "_fetch_url", lambda url: "text")
+    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [_post(1, "text")])
     monkeypatch.setattr(saved_posts.wiki, "_extract_with_sonnet", reject)
-    monkeypatch.setattr(saved_posts, "post_images", lambda url: [])
     r = saved_posts.review_post("https://x.com/i/status/1")
     assert (r["action"], r["reason"]) == ("skip", "Content rejected: hype")
 
@@ -145,30 +148,78 @@ def test_images_come_from_the_post_and_its_quote_and_a_bad_one_is_skipped(monkey
         return saved_posts.httpx.Response(500 if "broken" in url else 200, content=b"img",
                                           headers={"content-type": "image/jpeg"}, request=req)
 
-    monkeypatch.setattr(saved_posts.wiki, "_get_tweet", lambda url: tweet)
     monkeypatch.setattr(saved_posts.httpx, "get", get)
-    images = saved_posts.post_images("https://x.com/i/status/1")
+    images = saved_posts.post_images([tweet])
     assert [i["mediaType"] for i in images] == ["image/jpeg", "image/jpeg"]
     assert not any("evil" in u for u in asked)
 
 
-@pytest.mark.parametrize("chars,read", [(50, True), (5000, False)])
-def test_only_posts_without_much_text_have_their_images_read(monkeypatch, chars, read):
+def test_a_long_post_has_its_images_read_too(monkeypatch):
     monkeypatch.setattr(saved_posts, "check_facts", lambda *a: ("create", "checked"))   # no paid calls in tests
     got = {}
 
-    def extract(text, images, url, pages):
-        got["images"] = images
-        return {"title": "t", "source_verdict": "ingest", "summary": ["c"], "suggested_page": "p"}
+    def extract(text, images, url, pages, bullet_rule_override):
+        got.update(images=images, rule=bullet_rule_override)
+        return {"title": "t", "source_verdict": "ingest", "summary": ["c"] * 11, "suggested_page": "p"}
 
-    monkeypatch.setattr(saved_posts.wiki, "_fetch_url", lambda url: "x" * chars)
-    monkeypatch.setattr(saved_posts, "post_images", lambda url: [{"data": "", "mediaType": "image/jpeg"}])
+    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [_post(1, "x" * 12_000)])
+    monkeypatch.setattr(saved_posts, "post_images", lambda posts: [{"data": "", "mediaType": "image/jpeg"}])
     monkeypatch.setattr(saved_posts.wiki, "_extract_with_sonnet", extract)
     monkeypatch.setattr(saved_posts, "stated_claims", lambda claims, text, images: claims)
     monkeypatch.setattr(saved_posts.page_match, "pick_page", lambda item: (None, 0.0))
     result = saved_posts.review_post("https://x.com/i/status/1")
-    assert bool(got["images"]) is read
-    assert result["action"] == "create"
+    assert got["images"] and "from 1 to 10" in got["rule"]
+    assert len(result["item"]["summary"]) == 10
+    assert result["action"] == "create" and "Read the first 10,000 of" in result["reason"]
+
+
+# ── threads and clips ────────────────────────────────────────────────────────
+
+def _thread_answer(monkeypatch, status, thread, code=200):
+    def get(url, headers, timeout):
+        return saved_posts.httpx.Response(code, json={"status": status, "thread": thread}, request=saved_posts.httpx.Request("GET", url))
+    monkeypatch.setattr(saved_posts.httpx, "get", get)
+
+
+def test_a_thread_holds_only_the_posts_of_its_author_in_order(monkeypatch):
+    _thread_answer(monkeypatch, _post(5, "b"), [_post(5, "b"), _post(4, "a"), _post(6, "reply", author="other")])
+    posts = saved_posts.read_thread("https://x.com/i/status/5")
+    assert [p["id"] for p in posts] == ["4", "5"]
+    text = saved_posts.thread_text(posts)
+    assert text.index("\na") < text.index("\nb")
+
+
+def test_a_thread_that_does_not_load_fails_the_post(monkeypatch):
+    _thread_answer(monkeypatch, _post(5, "b"), [], code=500)
+    assert saved_posts.review_post("https://x.com/i/status/5")["action"] == "failed"
+
+
+def test_a_second_post_of_a_handled_thread_is_skipped(isolated_vault, monkeypatch):
+    saved_posts._ledger_file().parent.mkdir(parents=True, exist_ok=True)
+    saved_posts._record({"id": "4", "action": "create", "thread": ["4", "5"]})
+    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [_post(4, "a"), _post(5, "b")])
+    monkeypatch.setattr(saved_posts, "_judge", lambda *a: pytest.fail("must not be judged"))
+    r = saved_posts.review_post("https://x.com/i/status/5")
+    assert r["action"] == "skip" and "same thread" in r["reason"]
+    assert saved_posts.handled_with("4", ["4", "5"]) is None   # its own row does not count
+
+
+def test_two_posts_of_one_thread_in_the_same_night_are_saved_once(vault):
+    first, second = _result("create"), {**_result("create"), "url": "https://x.com/i/status/43"}
+    first["thread"] = second["thread"] = ["42", "43"]
+    saved_posts.save_all([second, first])
+    assert (first["action"], second["action"]) == ("create", "skip")
+
+
+def test_a_clip_is_named_in_the_reason_the_ledger_and_the_source_record(vault, monkeypatch):
+    video = {"media": {"videos": [{"duration": 44.6}]}}
+    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [{**_post(42, "a"), **video}])
+    monkeypatch.setattr(saved_posts, "_judge", lambda url, posts: _result("create"))
+    r = saved_posts.review_post(URL)
+    saved_posts.save_all([r])
+    assert "A clip of 45 s was not watched." in r["reason"]
+    assert saved_posts.read_ledger()["42"]["clip_seconds"] == 45
+    assert "**Not watched:** a clip of 45 s" in next((vault / "sources").glob("*.md")).read_text(encoding="utf-8")
 
 
 # ── the decision ─────────────────────────────────────────────────────────────
@@ -177,7 +228,7 @@ def _reads(monkeypatch, *verdicts):
     """The extractor gives these verdicts in order. Returns the list of reads still unused."""
     left = list(verdicts)
 
-    def extract(*a):
+    def extract(*a, **k):
         v = left.pop(0)
         if v == "reject":
             raise HTTPException(400, "Content rejected: hype")
@@ -281,10 +332,9 @@ def test_a_page_that_changed_since_the_judgment_is_compared_again(vault, monkeyp
 def test_an_image_post_whose_images_do_not_load_fails_and_is_not_judged(monkeypatch):
     def no_dns(url, params, timeout):
         raise saved_posts.httpx.ConnectError("no DNS")
-    monkeypatch.setattr(saved_posts.wiki, "_get_tweet", lambda url: {"media": {"photos": [_photo("a")]}})
-    monkeypatch.setattr(saved_posts.wiki, "_fetch_url", lambda url: "short")
+    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [{**_post(42, "short"), "media": {"photos": [_photo("a")]}}])
     monkeypatch.setattr(saved_posts.httpx, "get", no_dns)
-    monkeypatch.setattr(saved_posts.wiki, "_extract_with_sonnet", lambda *a: pytest.fail("must not be judged"))
+    monkeypatch.setattr(saved_posts.wiki, "_extract_with_sonnet", lambda *a, **k: pytest.fail("must not be judged"))
     assert saved_posts.review_post(URL)["action"] == "failed"
 
 
@@ -294,8 +344,7 @@ def test_only_claims_from_the_post_are_kept(monkeypatch):
 
 
 def test_a_post_with_no_claims_of_its_own_is_skipped(monkeypatch):
-    monkeypatch.setattr(saved_posts.wiki, "_fetch_url", lambda url: "What would you do?")
-    monkeypatch.setattr(saved_posts, "post_images", lambda url: [])
+    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [_post(42, "What would you do?")])
     monkeypatch.setattr(saved_posts, "extract_useful", lambda *a: {"title": "t", "source_verdict": "ingest", "summary": ["made up"]})
     monkeypatch.setattr(saved_posts.llm_client, "complete", lambda **kw: '{"stated": []}')
     assert saved_posts.review_post(URL)["action"] == "skip"
@@ -306,3 +355,18 @@ def test_a_stub_summary_at_the_end_of_a_page_is_replaced():
     evolution = {"evolution_type": "extends", "evolution_reason": "r", "updated_understanding": "Real summary."}
     page = saved_posts.wiki.wiki_writer._evolve_page(stub, "## [New](u) · 2026-01-02\n\n- Claim.\n", {}, evolution)
     assert "Real summary." in page and "Stub" not in page and "- Claim." in page
+
+
+def test_the_page_counts_its_labels_and_keeps_one_count_line():
+    writer = saved_posts.wiki.wiki_writer
+    evolution = {"evolution_type": "extends", "evolution_reason": "r", "updated_understanding": "New summary."}
+    section = "## [New](u) · 2026-01-02\n\n- A. ([source](https://s))\n- B. *(unverified)*\n- C. *(author's view)*\n"
+    page = writer._evolve_page(writer._evolve_page(PAGE, section, {}, evolution), section, {}, evolution)
+    assert page.count("Claims on this page") == 1
+    assert "2 with a source, 2 unverified, 2 author's views, 1 not checked." in page
+    assert page.index("New summary.") < page.index("Claims on this page") < page.index("evolved")
+
+
+def test_the_table_shows_every_point():
+    rows = [f"Point {i} is about one design and its cost." for i in range(10)]
+    assert saved_posts.wiki.wiki_writer._summary_to_table(rows).count("\n") == 11

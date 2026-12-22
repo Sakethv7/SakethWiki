@@ -65,10 +65,11 @@ def run_cloud() -> dict:
         error = next((r["reason"] for r in new if r["reason"].startswith("SearchError")), "")
     except saved_posts.XError as e:
         error = str(e)   # encrypted with the results; the Mac shows it
-    judged = [r for r in new if r["action"] != "failed"]   # a failed post is tried again tomorrow
+    judged = [r for r in new if r["action"] not in ("failed", "waiting")]   # these are tried again tomorrow
     cloud_sync.upload(cloud_sync.FROM_CLOUD, cloud_sync.encrypt({
         "ran_at": datetime.now(timezone.utc).isoformat(), "error": error, "results": judged + waiting}))
-    return {"new": dict(Counter(r["action"] for r in new)), "waiting_for_mac": len(judged + waiting), "service_error": bool(error)}
+    return {"new": dict(Counter(r["action"] for r in new)), "waiting_for_mac": len(judged + waiting),
+            "waiting_for_searches": sum(r["action"] == "waiting" for r in new), "service_error": bool(error)}
 
 
 def cloud_main() -> int:

@@ -46,8 +46,13 @@ ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 X_KEYS = ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_TOKEN_SECRET")
 MAX_READS = 3   # the extractor changes its mind about short posts
 MAX_IMAGES = 8
+MAX_POINTS = 10   # the model sometimes writes more than the rule allows
 SOURCE_CHARS = 10_000   # the most text the extractor reads
-LONG_POST_CHARS = 1500    # a longer post or article carries its content in text, so its images are not read
+POINT_RULE = (
+    "one bullet for each distinct idea that the author states, from 1 to 10 bullets. If the source is a list, for example 7 designs, "
+    "give each item its own bullet. Never add a bullet to reach a number. Ignore promotion: requests to follow or share, courses, "
+    "products and newsletters. Each bullet 1-2 sentences, in neutral, precise technical prose (no first-person, no 'I learned'). "
+    "State facts and mechanisms directly.")
 SHORT_POST_CHARS = 400   # a post shorter than this that links out is mostly a pointer to the article
 
 
@@ -180,9 +185,36 @@ def saved_source(url: str) -> str | None:
     return None
 
 
-def post_text(url: str) -> str:
-    text = wiki._fetch_url(url)
-    article = linked_article(text)
+def read_thread(url: str) -> list[dict]:
+    """The post and the other posts of its author in the same thread, oldest first."""
+    resp = httpx.get(f"https://api.fxtwitter.com/2/thread/{url.rsplit('/', 1)[-1]}",
+                     headers={"User-Agent": "personal-wiki/1.0"}, timeout=20)
+    resp.raise_for_status()
+    body = resp.json()
+    author = body["status"]["author"]["id"]
+    posts = [p for p in body.get("thread") or [body["status"]] if p["author"]["id"] == author]
+    if not posts:
+        raise ValueError("the thread is empty")
+    return sorted(posts, key=lambda p: int(p["id"]))
+
+
+def handled_with(post_id: str, thread: list[str]) -> str | None:
+    """The other post of this thread that was already handled, else None."""
+    for row in read_ledger().values():
+        if row["id"] != post_id and {row["id"], *row.get("thread", [])} & set(thread):
+            return row["id"]
+    return next((i for i in thread if i != post_id and saved_source(f"https://x.com/i/status/{i}")), None)
+
+
+def clip_seconds(posts: list[dict]) -> int:
+    return round(sum(v.get("duration") or 0 for p in posts for v in (p.get("media") or {}).get("videos") or []))
+
+
+def thread_text(posts: list[dict]) -> str:
+    texts = [wiki._tweet_text(p) for p in posts]
+    text = "\n\n---\n\n".join(texts)
+    short = sum(len(p.get("text") or "") for p in posts) < SHORT_POST_CHARS
+    article = next((a for t in texts if (a := linked_article(t))), None) if short else None
     if article:
         try:
             text += f"\n\nLinked article ({article}):\n" + wiki._fetch_url(article)
@@ -191,10 +223,9 @@ def post_text(url: str) -> str:
     return text
 
 
-def post_images(url: str) -> list[dict]:
-    """Photos of a post and of the post it quotes, in the format the extractor takes."""
-    tweet = wiki._get_tweet(url)
-    photos = [p for t in (tweet, tweet.get("quote") or {}) for p in (t.get("media") or {}).get("photos", [])]
+def post_images(posts: list[dict]) -> list[dict]:
+    """Photos of the posts and of the posts they quote, in the format the extractor takes."""
+    photos = [p for post in posts for t in (post, post.get("quote") or {}) for p in (t.get("media") or {}).get("photos", [])]
     images, error = [], None
     for photo in photos[:MAX_IMAGES]:
         src = photo.get("url", "").split("?")[0]
@@ -229,7 +260,7 @@ def extract_useful(text: str, images: list[dict], url: str) -> dict:
     rejection, item = None, None
     for _ in range(MAX_READS):
         try:
-            item = wiki._extract_with_sonnet(text, images, url, pages)
+            item = wiki._extract_with_sonnet(text, images, url, pages, bullet_rule_override=POINT_RULE)
         except wiki.HTTPException as e:
             if rejection or not _is_rejection(e):
                 raise
@@ -279,12 +310,30 @@ def review_post(url: str) -> dict:
     known = saved_source(url)
     if known:
         return {"url": url, "action": "skip", "title": known, "page": "", "reason": "This post is already in the wiki."}
+    post_id = url.rsplit("/", 1)[-1]
     try:
-        text = post_text(url)
-        images = post_images(url) if len(text) < LONG_POST_CHARS else []
+        posts = read_thread(url)
+        thread = [p["id"] for p in posts]
+        other = handled_with(post_id, thread)
+        clip = clip_seconds(posts)
+        result = ({"url": url, "action": "skip", "title": "", "page": "", "reason": f"Post {other} of the same thread was already handled."}
+                  if other else _judge(url, posts))
+    except Exception as e:
+        return {"url": url, "action": "failed", "title": "", "page": "", "reason": f"{type(e).__name__}: {e}"[:200]}
+    reason = f"{result['reason'].rstrip('. ')}. A clip of {clip} s was not watched." if clip else result["reason"]
+    if "item" in result:
+        result["item"]["clip_seconds"] = clip
+    return {**result, "reason": reason, "thread": thread, "clip_seconds": clip}
+
+
+def _judge(url: str, posts: list[dict]) -> dict:
+    """Extract, compare and check the joined posts of one thread."""
+    try:
+        text = thread_text(posts)
+        images = post_images(posts)
         item = extract_useful(text, images, url)
         if item.get("source_verdict", "ingest") == "ingest":
-            item["summary"] = stated_claims(item["summary"], text, images)
+            item["summary"] = stated_claims(item["summary"][:MAX_POINTS], text, images)
             if not item["summary"]:
                 return {"url": url, "action": "skip", "title": item["title"], "page": "", "reason": "The post makes no claim of its own."}
     except wiki.HTTPException as e:
@@ -298,8 +347,12 @@ def review_post(url: str) -> dict:
     if action != "skip" and report["band"] != "unknown":
         try:
             action, reason = check_facts(item, report, text)
+        except fact_check.SearchLimit as e:
+            return {"url": url, "action": "waiting", "title": item["title"], "page": "", "reason": str(e)}
         except Exception as e:   # no truth check, no save: tried again the next night
             return {"url": url, "action": "failed", "title": item["title"], "page": "", "reason": f"{type(e).__name__}: {e}"[:200]}
+    if len(text) > SOURCE_CHARS:
+        reason += f" Read the first {SOURCE_CHARS:,} of {len(text):,} characters."
     return {
         "url": url,
         "action": action,
@@ -421,6 +474,10 @@ def read_ledger() -> dict[str, dict]:
     return {row["id"]: row for row in rows}
 
 
+def _thread_fields(result: dict) -> dict:
+    return {"thread": result.get("thread", []), "clip_seconds": result.get("clip_seconds", 0)}
+
+
 def _record(row: dict) -> None:
     with open(_ledger_file(), "a", encoding="utf-8") as f:
         f.write(json.dumps({"ts": datetime.now().isoformat(), **row}, ensure_ascii=False) + "\n")
@@ -461,7 +518,8 @@ def _record_save(result: dict, written: str, archive: str) -> dict:
     slug = Path(written).stem
     memory_store.index_page(slug)
     row = {"id": result["url"].rsplit("/", 1)[-1], "url": result["url"], "action": result["action"], "title": result["title"],
-           "page": slug, "file": written, "archive": archive, "hash": capture_compare.page_hash(slug), "reason": result["reason"]}
+           "page": slug, "file": written, "archive": archive, "hash": capture_compare.page_hash(slug), "reason": result["reason"],
+           **_thread_fields(result)}
     _record(row)
     return row
 
@@ -512,12 +570,16 @@ def _queue_for_review(result: dict) -> None:
 def save_all(results: list[dict]) -> None:
     """Save the oldest bookmark first. Skips are recorded, so a post is judged once.
 
-    A conflict goes to the review queue. A failure is not recorded, so it is tried again.
+    A conflict goes to the review queue. A failed or waiting post is not recorded, so it is tried again.
     """
     for r in reversed(results):
         try:
             if r["action"] in ("create", "append", "hold"):
-                _refresh(r)
+                other = handled_with(r["url"].rsplit("/", 1)[-1], r.get("thread", []))   # two posts of one thread in the same night
+                if other:
+                    r.update(action="skip", reason=f"Post {other} of the same thread was already handled.")
+                else:
+                    _refresh(r)
             if r["action"] in ("create", "append"):
                 r["page"] = save_post(r)["page"]
             elif r["action"] == "hold":
@@ -525,7 +587,8 @@ def save_all(results: list[dict]) -> None:
         except Exception as e:
             r.update(action="failed", reason=f"{type(e).__name__}: {e}"[:200])
         if r["action"] in ("skip", "hold"):
-            _record({"id": r["url"].rsplit("/", 1)[-1], "url": r["url"], "action": r["action"], "title": r["title"], "reason": r["reason"]})
+            _record({"id": r["url"].rsplit("/", 1)[-1], "url": r["url"], "action": r["action"], "title": r["title"], "reason": r["reason"],
+                     **_thread_fields(r)})
 
 
 # ── command line ─────────────────────────────────────────────────────────────

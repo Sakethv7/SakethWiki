@@ -1043,8 +1043,11 @@ def _fetch_tweet(url: str) -> str:
     Post text for the LLM: text, author, media counts, quoted post, links.
     No LLM call.
     """
+    return _tweet_text(_get_tweet(url))
+
+
+def _tweet_text(tweet: dict) -> str:
     import re
-    tweet = _get_tweet(url)
     author = tweet.get("author", {})
     text = tweet.get("text", "")
     raw_text_obj = tweet.get("raw_text", {})
@@ -1134,7 +1137,7 @@ def _fetch_tweet(url: str) -> str:
     return (
         f"Tweet by @{author.get('screen_name', '')} ({author.get('name', '')})\n"
         f"Posted: {created_at}\n"
-        f"URL: {url}\n\n"
+        f"URL: {tweet.get('url', '')}\n\n"
         f"{text}"
         f"{quote_text}"
         f"{media_text}"
@@ -1447,7 +1450,8 @@ def _curation_fields(data: dict) -> dict:
 
 def _extract_with_sonnet(text: str, images: Optional[list], source_url: str,
                          existing_pages: Optional[list] = None,
-                         user_notes: Optional[str] = None) -> dict:
+                         user_notes: Optional[str] = None,
+                         bullet_rule_override: Optional[str] = None) -> dict:
     """Extract structured metadata from content for the wiki.
 
     Model selection:
@@ -1540,6 +1544,9 @@ def _extract_with_sonnet(text: str, images: Optional[list], source_url: str,
         diagram_rule = 'Return "" — short content rarely benefits from a diagram.'
         content_budget = 3000
         max_out = 1400  # Structured JSON needs headroom even for short captures.
+
+    if bullet_rule_override:
+        bullet_rule, content_budget, max_out = bullet_rule_override, 10000, 3000
 
     content_budget = _ingest_source_budget(content_budget)
     source_chars_total = len(text or "")
