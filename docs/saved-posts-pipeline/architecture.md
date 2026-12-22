@@ -1,6 +1,6 @@
 # Saved Posts Pipeline: Architecture
 
-Status: updated 2026-12-22 after owner feedback. Stage 1 is built. Saving, the ledger and undo of stage 2 are built as commands. The Dashboard list is not. The bookmark part of stage 3 is built and rehearsed, but it is not live.
+Status: updated 2026-12-22 after owner feedback. Stage 1 is built. Saving, the ledger and undo of stage 2 are built as commands. The Dashboard list is not. The bookmark part of stage 3 is live. The fact check is built, but it is not live.
 
 ## Visual Level
 
@@ -63,8 +63,9 @@ This is one step above a script on the Mac. The step is needed because the job m
 |---|---|---|
 | 1. X trial | Reads bookmarks and prints what it would save. No page, queue or ledger changes. | Built |
 | 2. Apply on the Mac | Ledger, auto-save, Undo, Dashboard list | Built as commands. Dashboard not started |
-| 3a. Night job | Workflow, encryption, hourly apply on the Mac | Built, not live |
-| 3b. Topic of the day | Blogs, news and brief | Not started |
+| 3a. Night job | Workflow, encryption, hourly apply on the Mac | Live since 2026-12-22 |
+| 3b. Fact check | Checks the post and the wiki against primary sources (ADR 11) | Built, not live |
+| 3c. Topic of the day | Blogs, news and brief | Not started |
 | 4. Adaptive topics | Score and taps | Not started |
 | 5. Phone | Its own design | Not started |
 
@@ -79,6 +80,7 @@ This is one step above a script on the Mac. The step is needed because the job m
 | API and Dashboard | `backend/main.py`, `frontend/src/App.jsx` | 2 |
 | Night job | `backend/nightly.py`, `.github/workflows/nightly.yml` (new) | 3 |
 | Encrypt, upload, download | `backend/cloud_sync.py` (new) | 3 |
+| Fact check and its test | `backend/fact_check.py`, `backend/calibrate_facts.py` (new) | 3b |
 | Brief, blogs and news | `backend/topic_brief.py` (new) | 3 |
 | Topic score | `backend/topic_score.py` (new) | 4 |
 
@@ -139,7 +141,11 @@ A post that you saved yourself is probably a better signal than a general clip, 
 3. **Limit.** The plan takes the newest first, 15 each night. Is that right?
 4. **Model for the brief.** The plan is Opus for this one daily call and Haiku for the rest. The Opus cost must be measured first.
 5. **X history.** The X pages I read give no limit on how far back bookmarks go.
-6. **Web search key.** Answered: `TAVILY_API_KEY` is now in `.env`. Not tested.
+6. **Web search key.** Answered: `TAVILY_API_KEY` works. The night job needs it as a GitHub secret.
+12. **Wrong page, no conflict.** The check finds a wiki error only if the page picker chooses the page that holds it. The picker finds the exact page in 13 of 26 test cases. In one rehearsal it made a new page beside a page with a planted error.
+13. **Tavily limit.** The free plan gives 1,000 credits a month, and one search uses 2. That is about 500 checked facts. One run of `calibrate_facts.py` uses about 90 credits. The tests used the credits of December 2026. Without credits, a post with a fact waits, and it is lost if 15 newer bookmarks arrive first.
+14. **Wrong price in the app.** `llm_client.py` counts every Haiku at $1 and $5 for each million tokens. Haiku 5.5 costs $0.10 and $0.50, so the cost page of the app shows too much.
+15. **Pages with no source.** 169 of 250 sections have no link. Should a later job check old pages, or only pages that a new post touches? The plan is the second.
 7. **Feed list.** Which company blogs do you want? A start: Anthropic, OpenAI, Netflix, Uber, Databricks. Each feed address must be checked.
 8. **LinkedIn export contents.** Deferred with ADR 3.
 9. **Images.** A post can hold its content in images. Built, see ADR 8. Videos stay unread.

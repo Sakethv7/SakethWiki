@@ -109,3 +109,13 @@ def test_old_results_raise_a_warning(cloud, notes):
     cloud[cloud_sync.FROM_CLOUD] = cloud_sync.encrypt({"ran_at": "2026-01-01T00:00:00+00:00", "error": "", "results": []})
     nightly.run_apply()
     assert "not run for 3 days" in notes[0]
+
+
+def test_a_search_failure_reaches_the_mac_and_fails_the_job(cloud, notes, monkeypatch):
+    _send_wiki(cloud, {})
+    monkeypatch.setattr(saved_posts, "fetch_bookmarks", lambda limit: [URL.format(1)])
+    monkeypatch.setattr(saved_posts, "review_post", lambda url: {**_result(1, "failed"), "reason": "SearchError: Tavily returned 432"})
+    assert nightly.cloud_main() == 1
+    assert _waiting(cloud) == []   # not judged, so it is tried again
+    nightly.run_apply()
+    assert notes == ["SearchError: Tavily returned 432"]

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ADR 11: fact check of the post and the wiki</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1c1917; --line: #78716c;
+    --old-fill: #f5f5f4; --old-stroke: #a8a29e;
+    --new-fill: #dbeafe; --new-stroke: #2563eb;
+    --bad-fill: #fee2e2; --bad-stroke: #dc2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1917; --fg: #f5f5f4; --line: #a8a29e;
+      --old-fill: #292524; --old-stroke: #78716c;
+      --new-fill: #1e3a5f; --new-stroke: #60a5fa;
+      --bad-fill: #4c1d1d; --bad-stroke: #f87171;
+    }
+  }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p { margin: 0 0 8px; }
+  svg { width: 100%; height: auto; display: block; }
+  text { fill: var(--fg); font-size: 12px; text-anchor: middle; dominant-baseline: middle; }
+  .lbl { font-size: 11px; fill: var(--line); }
+  .old { fill: var(--old-fill); stroke: var(--old-stroke); stroke-width: 1.5; }
+  .new { fill: var(--new-fill); stroke: var(--new-stroke); stroke-width: 1.5; }
+  .bad { fill: var(--bad-fill); stroke: var(--bad-stroke); stroke-width: 1.5; }
+  .e { stroke: var(--line); stroke-width: 1.5; fill: none; marker-end: url(#a); }
+  .eb { stroke: var(--bad-stroke); stroke-width: 1.5; fill: none; marker-end: url(#ab); }
+  .ab { fill: var(--bad-stroke); } .aa { fill: var(--line); }
+  .dot { font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Fact check: test the post and the wiki equally</h1>
+<p>Read from the top. Grey exists today. Blue is new. Red means that the claim does not enter the wiki.</p>
+<svg viewBox="0 30 800 700" role="img" aria-label="Flowchart of the fact check">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="aa" d="M0 0L10 5L0 10z"/></marker>
+<marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ab" d="M0 0L10 5L0 10z"/></marker>
+</defs>
+<rect class="old" x="270" y="40" width="260" height="52" rx="8"/>
+<text x="400" y="58">Keep claims that the post makes,</text>
+<text x="400" y="74">then compare them with the page</text>
+<path class="e" d="M400 92V122"/>
+<path class="new" d="M400 122.0L530.0 156L400 190.0L270.0 156z"/>
+<text x="400" y="148.0">Can a source prove it</text>
+<text x="400" y="164.0">true or false?</text>
+<rect class="new" x="20" y="134" width="190" height="44" rx="8"/>
+<text x="115.0" y="148.0">Save it as the view</text>
+<text x="115.0" y="164.0">of the author</text>
+<path class="e" d="M270 156H210"/>
+<text class="lbl" x="240" y="147">no</text>
+<path class="e" d="M400 190V214"/>
+<text class="lbl" x="418" y="202">yes</text>
+<rect class="new" x="280" y="214" width="240" height="44" rx="8"/>
+<text x="400.0" y="228.0">Search official docs and papers,</text>
+<text x="400.0" y="244.0">with words from the post only</text>
+<path class="e" d="M400 258V280"/>
+<rect class="new" x="280" y="280" width="240" height="44" rx="8"/>
+<text x="400.0" y="294.0">Judge both claims as A and B,</text>
+<text x="400.0" y="310.0">with an exact quote</text>
+<path class="e" d="M400 324V346"/>
+<path class="new" d="M400 346.0L530.0 384L400 422.0L270.0 384z"/>
+<text x="400" y="376.0">Is the quote really</text>
+<text x="400" y="392.0">in that source?</text>
+<path class="new" d="M115 346.0L210.0 384L115 422.0L20.0 384z"/>
+<text x="115" y="376.0">Does the wiki</text>
+<text x="115" y="392.0">disagree?</text>
+<path class="eb" d="M270 384H210"/>
+<text class="lbl" x="240" y="375">no</text>
+<rect class="new" x="20" y="470" width="190" height="44" rx="8"/>
+<text x="115.0" y="484.0">Save it with the</text>
+<text x="115.0" y="500.0">label "unverified"</text>
+<path class="e" d="M115 422V470"/>
+<text class="lbl" x="130" y="446">no</text>
+<path class="eb" d="M20 384H10V620H20"/>
+<text class="lbl" x="30" y="365">yes</text>
+<path class="e" d="M400 422V446"/>
+<text class="lbl" x="418" y="434">yes</text>
+<path class="new" d="M400 446.0L530.0 484L400 522.0L270.0 484z"/>
+<text x="400" y="476.0">Who does the</text>
+<text x="400" y="492.0">source support?</text>
+<rect class="new" x="600" y="384" width="190" height="44" rx="8"/>
+<text x="695.0" y="398.0">Save both, each with</text>
+<text x="695.0" y="414.0">its version or condition</text>
+<path class="e" d="M500 475V406H600"/>
+<text class="lbl" x="550" y="397">both</text>
+<rect class="bad" x="600" y="484" width="190" height="44" rx="8"/>
+<text x="695.0" y="498.0">Leave the claim out</text>
+<text x="695.0" y="514.0">and record why</text>
+<path class="eb" d="M530 484H565V506H600"/>
+<text class="lbl" x="566" y="474">the wiki</text>
+<path class="e" d="M400 522V546"/>
+<text class="lbl" x="440" y="534">the post</text>
+<path class="new" d="M400 546.0L530.0 582L400 618.0L270.0 582z"/>
+<text x="400" y="574.0">Does the wiki say</text>
+<text x="400" y="590.0">something else?</text>
+<rect class="new" x="600" y="560" width="190" height="44" rx="8"/>
+<text x="695.0" y="574.0">Save the claim</text>
+<text x="695.0" y="590.0">with its source link</text>
+<path class="e" d="M530 582H600"/>
+<text class="lbl" x="565" y="573">no</text>
+<path class="e" d="M400 618V642"/>
+<text class="lbl" x="418" y="630">yes</text>
+<path class="new" d="M400 642.0L530.0 680L400 718.0L270.0 680z"/>
+<text x="400" y="672.0">Is the site trusted, and is</text>
+<text x="400" y="688.0">the page not a private note?</text>
+<rect class="bad" x="20" y="598" width="190" height="44" rx="8"/>
+<text x="115.0" y="612.0">Keep the wiki text and ask</text>
+<text x="115.0" y="628.0">you, with the evidence</text>
+<path class="eb" d="M270 680H115V642"/>
+<text class="lbl" x="240" y="671">no</text>
+<rect class="new" x="600" y="658" width="190" height="44" rx="8"/>
+<text x="695.0" y="672.0">Copy the page, correct it,</text>
+<text x="695.0" y="688.0">keep the old text below</text>
+<path class="e" d="M530 680H600"/>
+<text class="lbl" x="565" y="671">yes</text>
+</svg>
+<p><span style="color:var(--old-stroke)">■</span> exists today &nbsp; <span style="color:var(--new-stroke)">■</span> new &nbsp; <span style="color:var(--bad-stroke)">■</span> the claim stays out</p>
+<p>If no official page is found, the claim follows the "no" path. If the search service fails, nothing is saved, and the post is tried again the next night. If the source shows that both sides are wrong, the claim stays out and the wiki text follows the last check. Undo works for each correction.</p>
+</main>
+</body>
+</html>

@@ -44,7 +44,7 @@ backend/venv/bin/python backend/nightly.py --apply    # the Mac runs this each h
 python backend/nightly.py --cloud                     # GitHub Actions runs this at night
 ```
 
-`--setup` makes `WIKI_SYNC_KEY` in `.env`, stores 6 secrets in GitHub, creates the draft release `wiki-sync`, sends the first wiki copy, and installs the hourly LaunchAgent. It never prints a secret.
+`--setup` makes `WIKI_SYNC_KEY` in `.env`, stores 7 secrets in GitHub, creates the draft release `wiki-sync`, sends the first wiki copy, and installs the hourly LaunchAgent. It never prints a secret.
 `--cloud` exits with 1 if X fails or the job fails, so GitHub sends an email.
 
 `to-cloud.enc` holds `{relative path: text}`. `from-cloud.enc` holds `{"ran_at", "error", "results"}`. Each result is the output of `review_post`.
@@ -143,6 +143,32 @@ def build_brief(day: date, slug: str) -> dict: ...
 | 409 | `wrong_state` | The post is not in a state that allows this action |
 | 422 | `no_text` | The request has no text and no image |
 
+### Fact check
+
+```python
+# fact_check.py, writes nothing
+def check_post(title: str, claims: list[dict], post_text: str, private_quote) -> list[dict]: ...
+def page_edits(page: str, fact: dict, private_quote) -> list[dict]: ...   # [] if an edit is not safe
+```
+
+```json
+{
+  "claim": "...",
+  "kind": "fact",
+  "post": "supported",
+  "wiki": "contradicted",
+  "why_different": "one_is_wrong",
+  "version": "17",
+  "source_url": "https://www.postgresql.org/docs/current/transaction-iso.html",
+  "quote": "exact text from that page",
+  "action": "correct_wiki"
+}
+```
+
+`kind` is `fact` or `view`. `post` and `wiki` are `supported`, `contradicted` or `not_settled`. `wiki` is null if the page does not disagree.
+`why_different` is `one_is_wrong`, `version`, `condition`, `meaning`, `both_wrong` or null.
+`action` is `save`, `save_as_view`, `save_unverified`, `save_both`, `leave_out`, `correct_wiki` or `ask`.
+
 ## Invariants
 
 1. A post id appears once in the ledger.
@@ -153,6 +179,8 @@ def build_brief(day: date, slug: str) -> dict: ...
 6. Every link in a brief comes from your pages, your saves or the search results.
 7. No readable wiki text, bookmark or brief leaves the Mac or the job. This includes the public Actions log.
 8. Each cloud file has one writer.
+9. Text from the wiki never goes to the search service.
+10. The wiki never corrects a page without a checked quote from a primary source.
 
 ## Access from the phone
 
