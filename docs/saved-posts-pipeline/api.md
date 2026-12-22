@@ -169,6 +169,47 @@ def page_edits(page: str, fact: dict, private_quote) -> list[dict]: ...   # [] i
 `why_different` is `one_is_wrong`, `version`, `condition`, `meaning`, `both_wrong` or null.
 `action` is `save`, `save_as_view`, `save_unverified`, `save_both`, `leave_out`, `correct_wiki` or `ask`.
 
+### Whole post
+
+#### Visual Level
+
+```mermaid
+flowchart TD
+    A[Call read_thread] --> B{Did it return posts?}
+    B -- no --> C[Raise an error, so the post fails]
+    B -- yes --> D[Pass text, photos and clip length to the extractor]
+    D --> E[Return points and thread ids]
+    E --> F[Write the ledger row with the ids]
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class A,B,D,E,F new;
+    class C bad;
+```
+
+Blue is new and red is the failure path. The ledger row gets two new fields, and old rows stay valid.
+
+```python
+# saved_posts.py
+def read_thread(url: str) -> list[dict]: ...          # posts of the author, oldest first. Raises if none load
+def handled_with(post_id: str, thread: list[str]) -> str | None: ...   # another post of the thread that was handled
+# main.py
+def _extract_with_sonnet(text, images, url, pages, user_notes=None, bullet_rule_override: Optional[str] = None) -> dict: ...   # None keeps the rule of today
+# fact_check.py
+def reserve_searches(count: int) -> bool: ...         # False if the limit of the night is reached
+# wiki_writer.py
+def trust_line(page: str) -> str: ...                 # counts labels in code
+```
+
+New fields of a ledger row:
+
+| Field | Type | Contains |
+|---|---|---|
+| `thread` | list of str | Ids of all posts that were read |
+| `clip_seconds` | int | Length of the clips that were not watched, or 0 |
+
+The public log gets one new count: `waiting_for_searches`. It holds no text.
+
 ## Invariants
 
 1. A post id appears once in the ledger.
@@ -181,6 +222,8 @@ def page_edits(page: str, fact: dict, private_quote) -> list[dict]: ...   # [] i
 8. Each cloud file has one writer.
 9. Text from the wiki never goes to the search service.
 10. The wiki never corrects a page without a checked quote from a primary source.
+11. One night never uses more than 30 searches.
+12. A post is never saved with part of its facts unchecked because of the limit.
 
 ## Access from the phone
 

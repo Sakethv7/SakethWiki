@@ -65,7 +65,8 @@ This is one step above a script on the Mac. The step is needed because the job m
 | 2. Apply on the Mac | Ledger, auto-save, Undo, Dashboard list | Built as commands. Dashboard not started |
 | 3a. Night job | Workflow, encryption, hourly apply on the Mac | Live since 2026-12-22 |
 | 3b. Fact check | Checks the post and the wiki against primary sources (ADR 11) | Live since 2026-12-22 |
-| 3c. Topic of the day | Blogs, news and brief | Not started |
+| 3c. Whole post | Threads, all points, photos, clip notes and honest summaries (ADR 12 to 15) | Built, live when merged |
+| 3d. Topic of the day | Blogs, news and brief | Not started |
 | 4. Adaptive topics | Score and taps | Not started |
 | 5. Phone | Its own design | Not started |
 
@@ -85,6 +86,41 @@ This is one step above a script on the Mac. The step is needed because the job m
 | Topic score | `backend/topic_score.py` (new) | 4 |
 
 The job reuses the current fetch, extract, compare and write functions. It does not copy them.
+
+## Whole post
+
+### Visual Level
+
+```mermaid
+flowchart TD
+    A[Bookmark on X] --> B[Collect the thread, photos and clips]
+    B --> C{Did it load?}
+    C -- no --> D[Try the next night]
+    C -- yes --> E[Write one point for each idea]
+    E --> F{Are searches left tonight?}
+    F -- no --> D
+    F -- yes --> G[Check the facts]
+    G --> H[Save the points with labels]
+    H --> I[Write a summary that says how sure it is]
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class A,G,H old;
+    class B,C,E,F,I new;
+    class D bad;
+```
+
+Grey exists today, blue is new or changed, and red is the failure path. The job reads all that the author posted, and the page says how sure each part is.
+
+This change adds no component and no service. The tier stays the same: a set of single-process scripts. It changes these files:
+
+| File | Change |
+|---|---|
+| `saved_posts.py` | Reads the thread, up to 8 photos and the clip length. Asks for 1 to 10 points. |
+| `main.py` | The extractor accepts another point rule. The default stays the same. |
+| `fact_check.py` | Counts the searches of a night. |
+| `wiki_writer.py` | Writes careful summaries and the counts line. The table shows all points. |
+| `nightly.py` | Sets the search limit and reports posts that wait. |
 
 ## How the wiki evolves
 
@@ -146,6 +182,8 @@ A post that you saved yourself is probably a better signal than a general clip, 
 13. **Tavily limit.** The free plan gives 1,000 credits a month, and one search uses 2. That is about 500 checked facts. One run of `calibrate_facts.py` uses about 90 credits. The tests used the credits of December 2026. Without credits, a post with a fact waits, and it is lost if 15 newer bookmarks arrive first.
 14. **Wrong price in the app.** `llm_client.py` counts every Haiku at $1 and $5 for each million tokens. Haiku 5.5 costs $0.10 and $0.50, so the cost page of the app shows too much.
 15. **Pages with no source.** 169 of 250 sections have no link. Should a later job check old pages, or only pages that a new post touches? The plan is the second.
+16. **Repeated work.** A post that waits for searches is read again the next night. That costs a few model calls. Is it worth storing the points?
+17. **Unstable page choice.** The post about sub-agents went to another page when I judged it again. This is the weak page picker of question 12.
 7. **Feed list.** Which company blogs do you want? A start: Anthropic, OpenAI, Netflix, Uber, Databricks. Each feed address must be checked.
 8. **LinkedIn export contents.** Deferred with ADR 3.
 9. **Images.** A post can hold its content in images. Built, see ADR 8. Videos stay unread.

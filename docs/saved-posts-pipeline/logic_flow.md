@@ -109,7 +109,44 @@ It runs in the night job, after the claims are checked against the post and comp
 8. Apply the table of ADR 11. The result travels to the Mac with the evidence.
 9. The Mac compares the page hash again. If the page changed, it does not correct it, and it puts the case in the review queue.
 
-## 7. Failures
+## 7. The whole post
+
+### Visual Level
+
+```mermaid
+flowchart TD
+    A[Load the thread] --> B{Is one of its posts already handled?}
+    B -- yes --> C[Skip it]
+    B -- no --> D[Read the text and up to 8 photos]
+    D --> E[Write 1 to 10 points and drop invented ones]
+    E --> F{Do its facts fit in the search limit?}
+    F -- no --> G[Leave it for the next night]
+    F -- yes --> H[Check, label and save the points]
+    H --> I[Write the summary, then count the labels]
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class A,B,C,D,E,F,I new;
+    class H old;
+    class G bad;
+```
+
+Grey exists today, blue is new or changed, and red is the failure path. A post is saved whole or it waits.
+
+1. Load `/2/thread/<id>` from fxtwitter. An error or an empty answer is a failure, and the post is tried again.
+2. Keep the posts with the author id of the bookmark, in time order.
+3. If the ledger or a source record holds one of their ids, skip the post.
+4. Join the texts. Add the quoted post, a linked article and the text of an X article as today.
+5. Load up to 8 photos of the joined posts. If none loads, the post fails.
+6. If there is a clip, add its length to the result.
+7. Extract 1 to 10 points. Ignore promotion. Remove points that the posts do not make.
+8. Sort the points. Reserve one search for each fact. If they do not fit, reserve nothing and leave the post with the action `waiting`.
+9. Check the facts and save, as in section 6.
+10. Give the labeled points to the summary step. Then count the labels in code and write the line.
+
+The posts of a night run in parallel, so step 8 uses a lock. Newer bookmarks can take the searches first.
+
+## 8. Failures
 
 | Failure | What happens | What you see |
 |---|---|---|
@@ -121,6 +158,9 @@ It runs in the night job, after the claims are checked against the post and comp
 | Model call fails | The client retries, then the post waits for tomorrow | Nothing, unless it fails 3 times |
 | An image does not load | The other images and the text are used. If none loads, the post waits for the next run | `failed` in the run output |
 | Page matcher gives no answer | Band is `unknown`, so the post is held | "Needs review" |
+| The thread does not load | Post failed | Nothing. The post is tried again the next night |
+| The night has no searches left | Post waits | A count of waiting posts in the log |
+| The post has a clip | The text and photos are used | "Clip not watched" in the source record and the ledger |
 | The search service fails | The post is not judged, and the job fails | A notification. The post is tried again the next night |
 | Search finds no official page | The claim is "not settled" | The label "unverified", or a review if the wiki disagrees |
 | The quote is not in the page | The claim is "not settled" | Same as above |

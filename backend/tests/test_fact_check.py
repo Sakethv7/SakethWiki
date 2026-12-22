@@ -291,10 +291,22 @@ def test_a_post_with_only_false_claims_is_skipped_with_the_reason(vault, monkeyp
 def test_a_fact_check_that_fails_saves_nothing(monkeypatch):
     def down(*a):
         raise fact_check.SearchError("Tavily returned 432")
-    monkeypatch.setattr(saved_posts.wiki, "_fetch_url", lambda url: "x" * 2000)
+    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [{"id": "42", "text": "x" * 2000, "author": {"id": "me"}}])
     monkeypatch.setattr(saved_posts, "extract_useful", lambda *a: {"title": "t", "source_verdict": "ingest", "summary": ["c"], "suggested_page": "t"})
     monkeypatch.setattr(saved_posts, "stated_claims", lambda claims, *a: claims)
     monkeypatch.setattr(capture_compare, "build_report", lambda *a, **kw: {"band": "distinct", "target_page": None, "claims": [], "reason": ""})
     monkeypatch.setattr(fact_check, "check_post", down)
     r = saved_posts.review_post(URL)
     assert r["action"] == "failed" and r["reason"].startswith("SearchError")
+
+
+def test_a_post_that_does_not_fit_in_the_search_limit_waits_and_searches_nothing(monkeypatch):
+    monkeypatch.setattr(fact_check, "_reserved", fact_check.MAX_SEARCHES - 1)
+    plan = {"kind": "fact", "query": "q", "sites": ["redis.io"]}
+    monkeypatch.setattr(fact_check, "sort_claims", lambda claims, title: [dict(plan) for _ in claims])
+    monkeypatch.setattr(fact_check, "search", lambda *a: pytest.fail("must not search"))
+    claims = [{"claim": c, "verdict": "new"} for c in ("a", "b")]
+    with pytest.raises(fact_check.SearchLimit):
+        fact_check.check_post("t", claims, "post")
+    assert fact_check._reserved == fact_check.MAX_SEARCHES - 1   # nothing was taken
+    assert fact_check.reserve_searches(1) and not fact_check.reserve_searches(1)

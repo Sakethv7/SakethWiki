@@ -18,10 +18,12 @@ flowchart TD
     L --> M[E11: check the post and the wiki against sources]
     M --> N[E12: false claims are caught, wrong pages still hide errors]
     N --> O[E13: a rejection needs the larger model too]
+    O --> P[E14: read the whole post, and say how sure a summary is]
+    P --> Q[E15: whole posts are read, and summaries name what is unproven]
     classDef old fill:#e5e7eb,stroke:#6b7280,color:#000;
     classDef now fill:#bfdbfe,stroke:#1d4ed8,color:#000;
     class A,J old;
-    class C,F,G,H,I,K,L,M,N,O now;
+    class C,F,G,H,I,K,L,M,N,O,P,Q now;
 ```
 
 Grey is a replaced belief, blue is current, and the uncolored E3 step is narrowed. The direction moved from "ask the user questions" to "bring the user something new".
@@ -176,6 +178,28 @@ Grey is a replaced belief, blue is current, and the uncolored E3 step is narrowe
 | Limit | 9 claims: 2 long true, 3 long false and 4 short false. The other lost claim was not rejected again in the repeat, because the page text was different. Claude wrote the false ones. `cases.json` still holds only short claims. |
 | Status | current |
 | ADR | `docs/saved-posts-pipeline/adr.md` ADR 11 |
+
+### E14 (2026-12-22): The job misses parts of a post, and its summaries sound too sure
+
+| Line | |
+|---|---|
+| Came from | E13, and the owner's note that many bookmarks are threads or hold images and clips |
+| Evidence | Measured on the 18 handled bookmarks: 5 have a follow-up post by the author, and 4 have a clip. The prompt asks for exactly 5 points, and a post about 7 designs lost 2. The summary prompt asks for "a confident statement", and one summary states 5 unverified points as facts. |
+| Against | Only 1 of the 5 follow-ups adds knowledge. So threads matter less in these bookmarks than expected. |
+| Limit | 18 bookmarks, and no thread longer than 2 posts. The service gives no captions for the 4 clips. |
+| Status | current |
+| ADR | `docs/saved-posts-pipeline/adr.md` ADR 12, ADR 13, ADR 14, ADR 15 |
+
+### E15 (2026-12-22): The job now reads the whole post, and a summary names what is not proven
+
+| Line | |
+|---|---|
+| Came from | E14 |
+| Evidence | Measured on 7 real posts, with 9 searches: the RAG post gave all 7 designs, a follow-up added 2 points, and an advertisement in a follow-up was ignored. Haiku 5.5 with the strict prompt named unproven claims in 8 of 8 summaries. The first version did so in 5 of 8. |
+| Against | A second reading of an older post rejected it, so a full redo would have removed its page. I added labels to 3 older pages and did not read them again. The sub-agents post was matched to another page the second time. |
+| Limit | The longest thread has 2 posts. The 4 posts with clips are jokes and gossip, so a useful post with a clip is not tested. The summary test has 4 pages, and it looked for words such as "one author argues". |
+| Status | current |
+| ADR | `docs/saved-posts-pipeline/adr.md` ADR 12, ADR 13, ADR 14, ADR 15 |
 
 ## Open
 

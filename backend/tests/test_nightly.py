@@ -62,13 +62,13 @@ def test_job_judges_only_new_posts_and_keeps_results_the_mac_has_not_added(cloud
 
     def review(url):
         judged.append(url)
-        return _result(url.rsplit("/", 1)[-1], "failed" if url.endswith("/4") else "skip")
-    monkeypatch.setattr(saved_posts, "fetch_bookmarks", lambda limit: [URL.format(n) for n in (4, 3, 2, 1)])
+        return _result(url.rsplit("/", 1)[-1], {"4": "failed", "5": "waiting"}.get(url[-1], "skip"))
+    monkeypatch.setattr(saved_posts, "fetch_bookmarks", lambda limit: [URL.format(n) for n in (5, 4, 3, 2, 1)])
     monkeypatch.setattr(saved_posts, "review_post", review)
     counts = nightly.run_cloud()
-    assert sorted(judged) == [URL.format(3), URL.format(4)]
+    assert sorted(judged) == [URL.format(3), URL.format(4), URL.format(5)]
     assert _waiting(cloud) == ["3", "2"]   # 1 is applied, 4 failed and is tried again
-    assert counts["new"] == {"failed": 1, "skip": 1}
+    assert counts["new"] == {"failed": 1, "skip": 1, "waiting": 1} and counts["waiting_for_searches"] == 1
 
 
 def test_x_error_reaches_the_mac_and_fails_the_job(cloud, notes, monkeypatch, capsys):

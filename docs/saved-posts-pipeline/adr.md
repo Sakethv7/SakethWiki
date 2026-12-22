@@ -514,3 +514,191 @@ Most of the other wrong facts went to "ask". In one Haiku run, one was saved bes
 **Consequences.** The page shows which facts have a source. Each caught mistake becomes a new test case. Later, a weekly check of saved and rejected posts can propose rule changes. A change must first pass these cases.
 
 **Given up.** More cost and time for each post. A new dependency: without Tavily credits, no post with a fact is saved. A view that sounds like a fact can miss the check, because the sorter decides first. New ideas often have no primary source yet, so many claims will say "unverified". Official docs can also be wrong or favor their own product. A wiki error that no post disagrees with stays hidden.
+
+## ADR 12: Read the whole thread of the author
+
+Status: accepted and built on 2026-12-22. Live when the branch is merged.
+
+### Visual Level
+
+Explainer for ADR 12 to ADR 15: [adr-12-15-whole-post.html](../visuals/adr-12-15-whole-post.html)
+
+```mermaid
+flowchart TD
+    A[Take one bookmark] --> B[Ask for the thread of the post]
+    B --> C{Did the thread load?}
+    C -- no --> D[Mark the post failed and try the next night]
+    C -- yes --> E{Is a post of this thread already handled?}
+    E -- yes --> F[Skip it and record why]
+    E -- no --> G[Join the posts of the author in order]
+    G --> H[Judge the joined text]
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class A,H old;
+    class B,C,E,F,G new;
+    class D bad;
+```
+
+Grey exists today, blue is new or changed, and red is the failure path. The job reads each post that the author added, and it reads no replies from other people.
+
+**Context.** A **thread** is a post plus the replies that its author adds below it. Today the job reads only the post that you bookmarked. In your 18 handled bookmarks, 5 have one more post by the author. One of the 5 adds knowledge. The other 4 are promotion or a link.
+
+**Options.** (a) The thread endpoint of fxtwitter, the free service that we use now. (b) X API search by conversation. It costs credit for each post, and I did not check how far back it goes. (c) No threads.
+
+**Choice.** (a). In 4 of 4 tests it also found the first post when we started from the second one.
+
+**Details.**
+
+- Join only posts with the same author id.
+- Tell the extractor to ignore promotion, such as "follow me" or a course offer.
+- The ledger row stores the ids of all posts of the thread. If you bookmark two posts of one thread, the second is a skip.
+- If two of them arrive in the same night, the Mac finds the second when it saves.
+- The extractor reads the first 10,000 characters. A longer thread is cut, and the reason says so.
+
+**Consequences.** One request replaces one request, so the cost does not change.
+
+**Given up.** Useful replies from other people are lost. The job depends more on one free service with no guarantee. The longest thread in the test has 2 posts, so long threads are not proven.
+
+## ADR 13: Take one point for each idea, and limit the searches of a night
+
+Status: accepted and built on 2026-12-22. Live when the branch is merged.
+
+### Visual Level
+
+Explainer for ADR 12 to ADR 15: [adr-12-15-whole-post.html](../visuals/adr-12-15-whole-post.html)
+
+```mermaid
+flowchart TD
+    A[Read the post] --> B[Write one point for each idea, 10 at most]
+    B --> C[Keep the points that the post makes]
+    C --> D[Sort the points into facts and views]
+    D --> E{Are enough searches left tonight?}
+    E -- no --> F[Leave the whole post for the next night]
+    E -- yes --> G[Check each fact]
+    G --> H[Save the points]
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class A,C,D,G,H old;
+    class B,E new;
+    class F bad;
+```
+
+Grey exists today, blue is new or changed, and red is the failure path. A rich post can give 10 points, and a night has a fixed limit of searches.
+
+**Context.** The extractor prompt asks for "EXACTLY 5 bullets" when a post has images. So a post about 7 RAG architectures lost 2 of them. The same rule can push a thin post to invent points. The source check of ADR 8 then removes them.
+
+**Options.** (a) A higher fixed number. (b) One point for each distinct idea, from 1 to 10. (c) No limit.
+
+**Choice.** (b), and only for saved posts. Your manual captures keep the rule of today.
+
+**The search limit.** More points mean more paid searches. One night uses 30 searches at most, which is 60 Tavily credits or $0.48. The job counts the facts of a post before it searches. If they do not fit, the whole post waits. It is never saved half checked. Code cuts a list after 10 points, because the model once wrote 11.
+
+| Case | Searches in a month | Credits | Cost after the 1,000 free credits |
+|---|---|---|---|
+| 5 facts each night | 150 | 300 | $0 |
+| 10 facts each night | 300 | 600 | $0 |
+| The limit each night | 900 | 1,800 | $6.40 |
+
+**Also needed.** The insight table on a page shows 6 rows at most. It must show all points of the section. The answer limit of the extractor must rise from 1,800 tokens, or a 10 point answer can be cut.
+
+**Consequences.** List posts keep all their items. Short posts can give one point.
+
+**Given up.** Pages get longer. On a night with many facts, some posts wait. A waiting post is lost if 15 newer bookmarks arrive before its turn.
+
+## ADR 14: A page summary says how sure it is
+
+Status: accepted and built on 2026-12-22. Live when the branch is merged.
+
+### Visual Level
+
+Explainer for ADR 12 to ADR 15: [adr-12-15-whole-post.html](../visuals/adr-12-15-whole-post.html)
+
+```mermaid
+flowchart TD
+    A[Add the labeled points to the page] --> B[Write the summary with their labels]
+    B --> C{Did the model answer?}
+    C -- no --> D[Keep the old summary]
+    C -- yes --> E[Name views and unverified points as such]
+    D --> F[Count the labels on the page in code]
+    E --> F
+    F --> G[Write the counts below the summary]
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class A old;
+    class B,C,E,F,G new;
+    class D bad;
+```
+
+Grey exists today, blue is new or changed, and red is the failure path. The model writes careful words, and code adds counts that the model cannot change.
+
+**Context.** The summary at the top of the RAG page states 5 unverified points as facts. The cause is our prompt: it asks for "a confident statement of understanding". The chat and the search read this summary, so they can repeat an unverified claim as a fact.
+
+**Options.** (a) Leave unverified points out of the summary. (b) Ask the model for careful words. (c) Add counts made by code. (d) Both (b) and (c).
+
+**Choice.** (d). Option (a) would leave most new pages with no summary, because most claims of your posts are views or unverified.
+
+Example:
+
+> RAG designs trade latency for precision. One post argues that hybrid search finds exact terms better. This is not verified.
+> *Claims on this page: 0 with a source, 5 unverified, 0 views, 9 not checked.*
+
+"Not checked" means text from before the fact check.
+
+**Model.** Haiku 5.5 writes the summary, with a strict rule for each sentence. I compared 2 models and 2 prompts on 4 pages, 2 tries each. The summary named its unproven claims this often:
+
+| Model | First prompt | Strict prompt |
+|---|---|---|
+| Haiku 4.5 (before) | 5 of 8 | 6 of 8 |
+| Haiku 5.5 (chosen) | 7 of 8 | 8 of 8 |
+
+Haiku 5.5 also costs a tenth as much.
+
+**Consequences.** You see at the top how far to trust a page. The line is correct even if the model ignores the instruction.
+
+**Given up.** Summaries read less smoothly. The counts do not say which sentence is weak. Manual captures use the same summary code, so their wording changes too.
+
+## ADR 15: Read all images, and say when a clip was not watched
+
+Status: accepted and built on 2026-12-22. Live when the branch is merged.
+
+### Visual Level
+
+Explainer for ADR 12 to ADR 15: [adr-12-15-whole-post.html](../visuals/adr-12-15-whole-post.html)
+
+```mermaid
+flowchart TD
+    A[Collect the photos of the thread] --> B[Read up to 8 photos]
+    B --> C{Did at least one photo load?}
+    C -- no --> D[Mark the post failed and try the next night]
+    C -- yes --> E{Does the thread hold a clip?}
+    E -- no --> F[Judge text and photos]
+    E -- yes --> G[Judge text and photos, and note the clip]
+    G --> H{Do they hold a useful claim?}
+    H -- no --> I[Skip it and record that a clip was not watched]
+    H -- yes --> J[Save it with the note: clip not watched]
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class B,C,D,F old;
+    class A,E,G,H,I,J new;
+    class D bad;
+```
+
+Grey exists today, blue is new or changed, and red is the failure path. If a post has no photos, the first question does not apply.
+
+**Context.** Today a post with 1,500 characters or more does not have its photos read. That rule saved money. With threads, more posts pass this length, and their photos often hold the content. A **clip** is a video in a post. 4 of your 18 handled bookmarks have one, from 38 to 261 seconds. The service gives no captions for them.
+
+**Options for photos.** (a) Keep the length rule. (b) Read up to 8 photos of the thread each time.
+
+**Choice for photos.** (b). Haiku 5.5 costs $0.10 for each million input tokens. I estimate less than $0.01 for 8 photos in up to 3 reads. This is not measured.
+
+**Options for clips.** (a) Ignore them silently, as today. (b) Use the text and add a note. (c) Get the speech as text and read some frames.
+
+**Choice for clips.** (b). Option (c) needs a download, a speech model and more run time. Build it only if the notes show that you lose useful posts.
+
+**Consequences.** You can see which posts need your own look.
+
+**Given up.** The content of a clip stays out of the wiki. A post with a clip and no useful text is a skip.
