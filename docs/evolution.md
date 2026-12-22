@@ -17,10 +17,11 @@ flowchart TD
     K --> L[E10: the night job passes a rehearsal]
     L --> M[E11: check the post and the wiki against sources]
     M --> N[E12: false claims are caught, wrong pages still hide errors]
+    N --> O[E13: a rejection needs the larger model too]
     classDef old fill:#e5e7eb,stroke:#6b7280,color:#000;
     classDef now fill:#bfdbfe,stroke:#1d4ed8,color:#000;
     class A,J old;
-    class C,F,G,H,I,K,L,M,N now;
+    class C,F,G,H,I,K,L,M,N,O now;
 ```
 
 Grey is a replaced belief, blue is current, and the uncolored E3 step is narrowed. The direction moved from "ask the user questions" to "bring the user something new".
@@ -164,6 +165,17 @@ Grey is a replaced belief, blue is current, and the uncolored E3 step is narrowe
 | Limit | Claude wrote the cases about well-known facts, and the owner has not reviewed them. New topics have fewer official sources: 4 real posts gave 15 claims in one rehearsal and 14 in the next, and all got "author's view" or "unverified". No GitHub run yet. |
 | Status | current |
 | ADR | `docs/saved-posts-pipeline/adr.md` ADR 9, ADR 11 |
+
+### E13 (2026-12-22): Short test claims hid that Haiku rejects long true claims
+
+| Line | |
+|---|---|
+| Came from | E12, and the first GitHub run with the fact check |
+| Evidence | Measured: the run judged 3 new posts. It rejected 2 of 5 claims of one post, and neither quote disproved its claim. In a repeat on fetched pages with the same prompt, Haiku rejected one of them 2 of 2 times. Sonnet rejected neither in 4 tries. Of 7 false claims, both models caught 6. A rejection now needs Sonnet too. |
+| Against | Both models missed one false claim that was long and mostly true. It would get the label "unverified". |
+| Limit | 9 claims: 2 long true, 3 long false and 4 short false. The other lost claim was not rejected again in the repeat, because the page text was different. Claude wrote the false ones. `cases.json` still holds only short claims. |
+| Status | current |
+| ADR | `docs/saved-posts-pipeline/adr.md` ADR 11 |
 
 ## Open
 

@@ -1,6 +1,6 @@
 # Saved Posts Pipeline: Architecture
 
-Status: updated 2026-12-22 after owner feedback. Stage 1 is built. Saving, the ledger and undo of stage 2 are built as commands. The Dashboard list is not. The bookmark part of stage 3 is live. The fact check is built, but it is not live.
+Status: updated 2026-12-22 after owner feedback. Stage 1 is built. Saving, the ledger and undo of stage 2 are built as commands. The Dashboard list is not. The bookmark part of stage 3 is live. The fact check is live.
 
 ## Visual Level
 
@@ -64,7 +64,7 @@ This is one step above a script on the Mac. The step is needed because the job m
 | 1. X trial | Reads bookmarks and prints what it would save. No page, queue or ledger changes. | Built |
 | 2. Apply on the Mac | Ledger, auto-save, Undo, Dashboard list | Built as commands. Dashboard not started |
 | 3a. Night job | Workflow, encryption, hourly apply on the Mac | Live since 2026-12-22 |
-| 3b. Fact check | Checks the post and the wiki against primary sources (ADR 11) | Built, not live |
+| 3b. Fact check | Checks the post and the wiki against primary sources (ADR 11) | Live since 2026-12-22 |
 | 3c. Topic of the day | Blogs, news and brief | Not started |
 | 4. Adaptive topics | Score and taps | Not started |
 | 5. Phone | Its own design | Not started |

@@ -431,7 +431,7 @@ Level 3 is skipped. All steps are new, and this chart shows each failure path. T
 
 ## ADR 11: Check facts against primary sources, and test the post and the wiki equally
 
-Status: accepted and built on 2026-12-22. Not live until the branch is merged and the Tavily key is a GitHub secret.
+Status: accepted, built and live on 2026-12-22.
 
 ### Visual Level
 
@@ -496,7 +496,7 @@ A correction copies the page first, so Undo works. The old sentence stays under 
 
 **Labels on the page.** A claim gets a source link, "(author's view)" or "(unverified)". If one claim needs you, the whole post waits in the review queue with the evidence.
 
-**Models.** Haiku 5.5 sorts the claims and judges each claim that the wiki does not disagree with. Sonnet 5.6 judges a disagreement and writes the edits. On claims without a disagreement, the two models gave almost the same answers, and Haiku costs about 14 times less in these runs. Sonnet 5.5 and Sonnet 5 have the same price as Sonnet 5.6, and one run of each gave similar results, so an older Sonnet saves nothing.
+**Models.** Haiku 5.5 sorts the claims and judges each claim that the wiki does not disagree with. Sonnet 5.6 judges a disagreement, confirms each rejection, and writes the edits. Haiku cannot drop a claim alone, because it rejected a long true claim for one detail (E13). On claims without a disagreement, the two models gave almost the same answers, and Haiku costs about 14 times less in these runs. Sonnet 5.5 and Sonnet 5 have the same price as Sonnet 5.6, and one run of each gave similar results, so an older Sonnet saves nothing.
 
 The table shows runs with one model for all judging. There were 3 rounds. In each round both models ran on the same code.
 
