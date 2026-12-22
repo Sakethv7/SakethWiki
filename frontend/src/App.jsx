@@ -3689,6 +3689,7 @@ const FOLDERS = [
   { key: "recent", label: "🕐 Recent" },
   { key: "cs", label: "CS / ML" },
   { key: "science", label: "Science" },
+  { key: "humanities", label: "Humanities" },
   { key: "sources", label: "Sources" },
   { key: "insights", label: "Insights" },
   { key: "open-threads", label: "🔍 Threads" },

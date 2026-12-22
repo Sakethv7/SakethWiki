@@ -30,16 +30,12 @@ def _dirs():
     }
 
 def _concept_dirs() -> list:
-    """All dirs that hold concept pages (domain subfolders).
-
-    `humanities/` was dropped in the lean refactor — it held zero pages. Re-add
-    `wiki / "humanities"` here and the Browse folder tab if humanities notes
-    start existing.
-    """
+    """All dirs that hold concept pages (domain subfolders)."""
     wiki = _vault() / "_wiki"
     return [
         wiki / "cs",
         wiki / "science",
+        wiki / "humanities",
     ]
 
 

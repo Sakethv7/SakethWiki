@@ -277,11 +277,13 @@ Be strict about duplicates — if the core insight is already captured, call it 
             result["evolution_type"] = "extends"
         return result
     except Exception:
-        # Fallback: always extend on error — never drop content
+        # Fallback: always extend on error — never drop content, and keep the old understanding
+        old = re.search(r"> \*\*Current understanding[^\n]*\n((?:>.*\n?)+)", _strip_frontmatter(existing_content))
+        kept = " ".join(l[1:].strip() for l in old.group(1).splitlines() if not l.startswith("> *—")).strip() if old else ""
         return {
             "evolution_type": "extends",
             "evolution_reason": "new source added",
-            "updated_understanding": _distill_insight(item.get("summary", [])),
+            "updated_understanding": kept or _distill_insight(item.get("summary", [])),
         }
 
 

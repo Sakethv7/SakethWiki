@@ -1,0 +1,163 @@
+# Saved Posts Pipeline: Interfaces
+
+## Visual Level
+
+```mermaid
+flowchart TD
+    A[Night job] --> B[Write ledger, report and brief]
+    B --> C[Dashboard reads them]
+    C --> D{What do you do?}
+    D -- undo a save --> E[Restore the old page]
+    D -- send LinkedIn text --> F[Queue it for tonight]
+    D -- dismiss --> G[Close the post]
+    E --> H{Did the page change since?}
+    H -- yes --> I[Refuse the undo]
+    H -- no --> J[Page is restored]
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class A,B,C,D,E,F,G,H,J new;
+    class I bad;
+```
+
+All steps are new: blue is the normal path and red is a refusal. The job and the app share files and never call each other.
+
+## Command line
+
+Built:
+
+```
+backend/venv/bin/python backend/saved_posts.py --x-login              # once: Authorize on X, type the PIN
+backend/venv/bin/python backend/saved_posts.py --dry-run --limit 15
+backend/venv/bin/python backend/saved_posts.py --save --limit 15     # add the useful ones not judged before
+backend/venv/bin/python backend/saved_posts.py --undo <post id>
+```
+
+Each run prints one block per bookmark: the action, the title, the page and the reason. `--dry-run` writes no page, queue item or ledger row. Model calls still add rows to the usage logs in `_wiki/meta/`.
+`--x-login` changes only the two access token lines in `.env` and never prints the token.
+Exit code 1 means that X refused the request, the credit is used up, or the keys are missing. One bad post prints `failed` and does not stop the run.
+
+Night job, built:
+
+```
+backend/venv/bin/python backend/nightly.py --setup    # once, on the Mac
+backend/venv/bin/python backend/nightly.py --apply    # the Mac runs this each hour
+python backend/nightly.py --cloud                     # GitHub Actions runs this at night
+```
+
+`--setup` makes `WIKI_SYNC_KEY` in `.env`, stores 6 secrets in GitHub, creates the draft release `wiki-sync`, sends the first wiki copy, and installs the hourly LaunchAgent. It never prints a secret.
+`--cloud` exits with 1 if X fails or the job fails, so GitHub sends an email.
+
+`to-cloud.enc` holds `{relative path: text}`. `from-cloud.enc` holds `{"ran_at", "error", "results"}`. Each result is the output of `review_post`.
+
+## Files
+
+All files are in `_wiki/meta/`, except the encrypted assets.
+
+| File | Contents |
+|---|---|
+| `saved_posts.jsonl` | The ledger, one row per event. The last row of a post id counts |
+| `nightly-reports/<date>.json` | One report per run |
+| `topic-briefs/<date>.json` | One brief per day |
+| `replaced/` | Archive copies (exists today) |
+| `to-cloud.enc`, `from-cloud.enc` | Encrypted release assets on GitHub (stage 3) |
+
+### Ledger row
+
+```json
+{
+  "ts": "2026-12-22T14:00:00",
+  "id": "1870000000000000000",
+  "url": "https://x.com/i/status/1870000000000000000",
+  "action": "append",
+  "title": "...",
+  "page": "kv-cache",
+  "file": "_wiki/cs/kv-cache.md",
+  "archive": "_wiki/meta/replaced/kv-cache-20261222-140000.md",
+  "hash": "sha256 of the page after the save",
+  "reason": "3 new claim(s) on 'kv-cache'"
+}
+```
+
+`action` is `create`, `append`, `skip`, `hold` or `undone`. A skip row has no page fields. A failed post gets no row, so the next run tries it again.
+
+### Topic brief
+
+```json
+{
+  "date": "2026-12-23",
+  "page": "kv-cache",
+  "format": "design_review",
+  "theme": "Why decoding is limited by memory",
+  "points": ["3 to 5 short points"],
+  "body_md": "Problem, parts, flow diagram, trade-off, what breaks first",
+  "new_from_saves": [{"claim": "...", "url": "https://x.com/..."}],
+  "from_the_web": [{"title": "...", "url": "...", "why": "..."}],
+  "read_next": {"title": "...", "url": "..."}
+}
+```
+
+`format` is one of `design_review`, `what_changed`, `compare`, `read_this`, `coding`.
+
+## Python functions
+
+```python
+def fetch_bookmarks(limit: int) -> list[str]: ...           # stage 1, post URLs, newest first
+def review_post(url: str) -> dict: ...                      # stage 1, no writes
+def post_images(url: str) -> list[dict]: ...                 # stage 1, up to 8 photos, base64
+def pick_page(item: dict) -> tuple[Optional[str], float]: ...  # page_match.py, page or None
+def build_report(item: dict, pick=pick_target) -> dict: ...  # capture_compare.py, `pick` is new
+def collect_x(ledger: dict) -> int: ...
+def collect_linkedin(inbox: Path, ledger: dict) -> int: ...
+def decide(verdict: str, band: str) -> str: ...             # stage 1, "create" | "append" | "hold" | "skip"
+def undo(post_id: str) -> dict: ...
+def pick_topic(day: date, ledger: dict, recent: list[str]) -> str: ...
+def build_brief(day: date, slug: str) -> dict: ...
+```
+
+`pick_page` raises if the model gives no answer. `build_report` turns that into the band `unknown`, so the post is held.
+
+`decide` is pure: it reads no files and calls no model. Tests cover every row of the ADR 4 table.
+
+## HTTP endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/saved-posts/last-run` | Report of the newest run |
+| GET | `/saved-posts?state=waiting_text&limit=50` | Posts in one state, newest first |
+| POST | `/saved-posts/{id}/text` | Add text or images to a waiting post |
+| POST | `/saved-posts/{id}/dismiss` | Close a waiting post |
+| POST | `/saved-posts/{id}/undo` | Undo an automatic save |
+| GET | `/topic-brief?date=YYYY-MM-DD` | The brief, today by default |
+
+### Changed endpoints
+
+- `GET /revision/today`: `topic` comes from the brief when one exists. The shape does not change, so the Mac app needs no change.
+- `POST /ingest`: a LinkedIn link with text or an image is not fetched. The link is stored as the source only.
+
+### Errors
+
+| Status | `error` | Meaning |
+|---|---|---|
+| 404 | `not_found` | No such post or brief |
+| 409 | `page_changed` | The page changed after the save, so undo is refused |
+| 409 | `wrong_state` | The post is not in a state that allows this action |
+| 422 | `no_text` | The request has no text and no image |
+
+## Invariants
+
+1. A post id appears once in the ledger.
+2. The job never changes a page without an archive copy of it.
+3. The job never saves a `conflict` or `unknown` clip.
+4. A dry run writes nothing to pages, the queue or the ledger.
+5. The job makes no request to `linkedin.com`.
+6. Every link in a brief comes from your pages, your saves or the search results.
+7. No readable wiki text, bookmark or brief leaves the Mac or the job. This includes the public Actions log.
+8. Each cloud file has one writer.
+
+## Access from the phone
+
+New endpoints stay local to the Mac. `/ingest` is already open to the network for the iPhone Shortcut, so LinkedIn text can use it now. The phone change will decide how the phone reads the brief.
+
+## Open questions
+
+1. `/ingest` accepts any device on the same network with no password. Should it accept only Tailscale addresses before you use it daily?

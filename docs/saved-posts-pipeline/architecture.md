@@ -1,0 +1,147 @@
+# Saved Posts Pipeline: Architecture
+
+Status: updated 2026-12-22 after owner feedback. Stage 1 is built. Saving, the ledger and undo of stage 2 are built as commands. The Dashboard list is not. The bookmark part of stage 3 is built and rehearsed, but it is not live.
+
+## Visual Level
+
+```mermaid
+flowchart TD
+    A[Save a post on X or LinkedIn] --> B[Collect new saves at night]
+    B --> C{Is the post text available?}
+    C -- no --> D[List it as waiting for text]
+    C -- yes --> E[Extract the useful claims]
+    E --> F[Compare claims with the wiki]
+    F --> G{Is it safe to save alone?}
+    G -- yes --> H[Update the wiki page]
+    G -- no, conflict --> I[Hold it and ask you]
+    G -- no, nothing new --> J[Skip it and record why]
+    H --> K[Write the topic brief for the morning]
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class B,C,G,K new;
+    class D,I bad;
+```
+
+Uncolored steps exist today, blue steps are new, and red steps wait for you.
+Each night a job on GitHub reads your new saves and prepares one topic. Your Mac updates the pages when it wakes. LinkedIn comes later.
+
+## Plain summary
+
+| | Today | After this change |
+|---|---|---|
+| X saves | You send each link by hand. | The job reads your bookmarks each night. |
+| LinkedIn saves | No specific support. | The export gives the list of links. You send the text of the posts that matter. |
+| Saving | You approve every clip. | Safe clips save themselves. Only conflicts wait for you. |
+| Outside news | None. | Company blogs and tech news appear in the brief. They enter the wiki only if you save them. |
+| Topic of the day | A page title and a reason. | A short design review of one topic, with what is new. |
+| Learning from you | Reads and questions are logged but do not change the topic. | Saves, questions and taps change the topic score. |
+
+## Purpose
+
+The wiki changes only when you put data in it. So it has nothing new to tell you, and you stopped opening it.
+The vault agrees with this: the last logged page read is 2026-10-27, and no revision rating exists.
+This change removes the manual step. Your saves become the input, and the wiki becomes the thing that reports to you.
+
+## Terms
+
+- **Batch job.** A program that starts at a set time, does its work, and stops. It is not a server.
+- **GitHub Actions.** A GitHub service that runs a program on GitHub's computers, on a schedule.
+- **Encryption at rest.** The stored file is unreadable without a key. The repo is public, so all stored data needs this.
+- **Ledger.** A file with one row per saved post and its current state. It stops the job from doing the same post twice.
+- **Band.** The result of the existing conflict check: `duplicate`, `overlap`, `conflict`, `distinct` or `unknown`.
+- **OAuth.** A login method. You approve access once on X, and the job receives a token. The job never sees your password.
+- **Topic brief.** One short text about one topic. The job writes it at night and you read it in the morning.
+
+## Complexity tier
+
+**Single-process tool plus one scheduled cloud job.** There is no server and no database.
+This is one step above a script on the Mac. The step is needed because the job must run while the Mac is off. The cost is a sync between two computers, and ADR 1 keeps it simple: each file has one writer.
+
+## Build stages
+
+| Stage | Result | State |
+|---|---|---|
+| 1. X trial | Reads bookmarks and prints what it would save. No page, queue or ledger changes. | Built |
+| 2. Apply on the Mac | Ledger, auto-save, Undo, Dashboard list | Built as commands. Dashboard not started |
+| 3a. Night job | Workflow, encryption, hourly apply on the Mac | Built, not live |
+| 3b. Topic of the day | Blogs, news and brief | Not started |
+| 4. Adaptive topics | Score and taps | Not started |
+| 5. Phone | Its own design | Not started |
+
+## Components
+
+| Component | File | Stage |
+|---|---|---|
+| X reader, image reader, rules, trial | `backend/saved_posts.py` (new) | 1 |
+| Page matcher and its test | `backend/page_match.py`, `backend/calibrate_match.py` (new) | 1 |
+| Ledger and undo | `backend/saved_posts.py` | 2 |
+| Page writer: archive before an automatic append, stop if the understanding update fails | `backend/wiki_writer.py` | 2 |
+| API and Dashboard | `backend/main.py`, `frontend/src/App.jsx` | 2 |
+| Night job | `backend/nightly.py`, `.github/workflows/nightly.yml` (new) | 3 |
+| Encrypt, upload, download | `backend/cloud_sync.py` (new) | 3 |
+| Brief, blogs and news | `backend/topic_brief.py` (new) | 3 |
+| Topic score | `backend/topic_score.py` (new) | 4 |
+
+The job reuses the current fetch, extract, compare and write functions. It does not copy them.
+
+## How the wiki evolves
+
+An overlap does not only add text at the end of a page. `_evolve_page` also rewrites the "Current understanding" block from the old block and the new claims, and it raises the page version.
+So each page keeps a current summary at the top and its history below. One weakness exists today: if that model call fails, the block keeps only the new clip and loses the old summary. The night job must hold the post in that case. This part exists today. The new part is that it now receives input every night.
+
+All saved pages also enter the search index. That is what makes your bookmarks queryable in Chat.
+
+## Cost
+
+These are measured means from `llm_call_logs.jsonl` since 2026-09-15.
+
+| Step | Mean cost per post |
+|---|---|
+| Extract | $0.0073 |
+| Compare | $0.0021 |
+| Update the understanding block | $0.0018 |
+| Read one X bookmark | $0.001 (X price list) |
+| Pick the page, 2 calls | $0.008 |
+| **Total** | **about $0.02, plus the claim check and extra reads (not measured)** |
+
+At the limit of 15 posts a night, this is about $0.30 a night, or $9 a month, plus the unmeasured part. A post with images costs about $0.007 more (3 calls). Most nights should have fewer posts.
+The topic brief is one more call each day. Its cost is not measured yet.
+
+## What we know about safety
+
+I ran `backend/calibrate_compare.py` on 2026-12-22. It has 45 labeled pairs.
+
+| Result | Count |
+|---|---|
+| Band matches the label | 40 of 45 |
+| Conflict found as conflict | 10 of 11 |
+| Conflict wrongly called overlap | 1 of 11 |
+| Distinct clip wrongly called duplicate | 1 of 15 |
+| Distinct clip matched to a wrong page (overlap) | 1 of 15 |
+
+So auto-save will sometimes add a claim that disagrees with a page. The sample is small, and most conflict pairs are constructed. The archive copy and the Undo action exist for this case.
+
+The first trial of stage 1 gave a third warning. I ran it on 5 X posts that are already in the wiki, with the repeat check off. For 3 of 5, the matcher found no close page and proposed a new one, although the wiki has a page that holds that post. So auto-create would slowly fill the wiki with near-duplicate pages. The new matcher of ADR 8 reduces this problem. In its test, "no page found" fell from 7 of 26 to 1 of 26.
+
+Your past decisions give another warning. You rejected 304 of 593 clips. You rejected 173 of the 214 clips that the extractor marked `source_only`. The rules therefore never auto-save a `source_only` clip.
+A post that you saved yourself is probably a better signal than a general clip, but this is not tested.
+
+## Out of scope
+
+- **Phone delivery and Slack.** This is the next change. The likely shape is the current web app on your iPhone Home Screen, served by Tailscale over HTTPS, with web push. That needs no App Store app. It must be tested first.
+- Ratings and spacing in the Revise tab. They stay as they are.
+- Automatic reading of LinkedIn pages. See ADR 3.
+
+## Open questions
+
+1. **X access.** Answered on 2026-12-22: the PIN sign-in token reads bookmarks when the account has credit.
+2. **Page matching.** Built and measured, see ADR 8. It still picks a neighboring page in some cases. Is that acceptable with Undo?
+3. **Limit.** The plan takes the newest first, 15 each night. Is that right?
+4. **Model for the brief.** The plan is Opus for this one daily call and Haiku for the rest. The Opus cost must be measured first.
+5. **X history.** The X pages I read give no limit on how far back bookmarks go.
+6. **Web search key.** Answered: `TAVILY_API_KEY` is now in `.env`. Not tested.
+7. **Feed list.** Which company blogs do you want? A start: Anthropic, OpenAI, Netflix, Uber, Databricks. Each feed address must be checked.
+8. **LinkedIn export contents.** Deferred with ADR 3.
+9. **Images.** A post can hold its content in images. Built, see ADR 8. Videos stay unread.
+10. **Unstable verdict.** The extractor gives a short post a different verdict on each run. In 4 runs each, 2 of 4 posts changed between save and skip. Fixed by ADR 9.
+11. **Image server.** On 2026-12-22 the home router could not find `pbs.twimg.com`. Two image posts wait for it.
