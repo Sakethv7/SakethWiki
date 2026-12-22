@@ -1,0 +1,446 @@
+"""
+Saved posts: read your X bookmarks and add the useful ones to the wiki.
+
+Each changed page is copied first, and each save can be undone.
+See docs/saved-posts-pipeline/.
+
+  backend/venv/bin/python backend/saved_posts.py --x-login              # once
+  backend/venv/bin/python backend/saved_posts.py --dry-run --limit 15
+  backend/venv/bin/python backend/saved_posts.py --save --limit 15
+  backend/venv/bin/python backend/saved_posts.py --undo <post id>
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sys
+import time
+import uuid
+import webbrowser
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import parse_qsl, quote
+
+import httpx
+
+import capture_compare
+import llm_client
+import main as wiki
+import memory_store
+import page_match
+import queue_manager
+import vault_reader
+
+X_API = "https://api.x.com/2"
+X_OAUTH = "https://api.x.com/oauth"
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+X_KEYS = ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_TOKEN_SECRET")
+MAX_READS = 3   # the extractor changes its mind about short posts
+MAX_IMAGES = 8
+SOURCE_CHARS = 10_000   # the most text the extractor reads
+LONG_POST_CHARS = 1500    # a longer post or article carries its content in text, so its images are not read
+SHORT_POST_CHARS = 400   # a post shorter than this that links out is mostly a pointer to the article
+
+
+class XError(Exception):
+    """X refused a request, or the keys are missing."""
+
+
+# ── X ────────────────────────────────────────────────────────────────────────
+
+def _q(value: str) -> str:
+    return quote(str(value), safe="")
+
+
+def sign(method: str, url: str, params: dict[str, str], consumer_secret: str, token_secret: str) -> str:
+    """OAuth 1.0a HMAC-SHA1 signature over the sorted request and oauth_ parameters."""
+    pairs = "&".join(f"{_q(k)}={_q(v)}" for k, v in sorted(params.items()))
+    base = "&".join([method, _q(url), _q(pairs)])
+    key = f"{_q(consumer_secret)}&{_q(token_secret)}"
+    return base64.b64encode(hmac.new(key.encode(), base.encode(), hashlib.sha1).digest()).decode()
+
+
+def _signed_request(method: str, url: str, params: dict[str, str], token_secret: str = "",
+                    **oauth_extra: str) -> httpx.Response:
+    oauth = {
+        "oauth_consumer_key": os.environ["X_API_KEY"],
+        "oauth_nonce": secrets.token_hex(16),
+        "oauth_timestamp": str(int(time.time())),
+        "oauth_signature_method": "HMAC-SHA1",
+        "oauth_version": "1.0",
+        **oauth_extra,
+    }
+    oauth["oauth_signature"] = sign(method, url, {**oauth, **params}, os.environ["X_API_SECRET"], token_secret)
+    header = "OAuth " + ", ".join(f'{_q(k)}="{_q(v)}"' for k, v in oauth.items())
+    return httpx.request(method, url, params=params, headers={"Authorization": header}, timeout=20)
+
+
+def _require_keys(names: tuple[str, ...]) -> None:
+    missing = [k for k in names if not os.environ.get(k)]
+    if missing:
+        raise XError(f"Missing in .env: {', '.join(missing)}")
+
+
+def _x_get(path: str, params: dict[str, str]) -> dict:
+    _require_keys(X_KEYS)
+    resp = _signed_request("GET", f"{X_API}{path}", params, os.environ["X_ACCESS_TOKEN_SECRET"],
+                           oauth_token=os.environ["X_ACCESS_TOKEN"])
+    if resp.status_code == 401:
+        raise XError("X refused the access token (401). Run: backend/venv/bin/python backend/saved_posts.py --x-login")
+    if resp.status_code == 402:
+        raise XError("Your X API credit is used up (402). Add credit at https://console.x.com")
+    if resp.status_code != 200:
+        raise XError(f"X returned {resp.status_code} for {path}: {resp.text[:200]}")
+    return resp.json()
+
+
+def _form_reply(resp: httpx.Response, step: str) -> dict[str, str]:
+    if resp.status_code != 200:
+        raise XError(f"X sign-in failed at '{step}' ({resp.status_code}): {resp.text[:200]}")
+    return dict(parse_qsl(resp.text))
+
+
+def set_env_values(path: Path, values: dict[str, str]) -> None:
+    """Replace values in a .env file. Other lines stay as they are."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    left = dict(values)
+    for i, line in enumerate(lines):
+        name = line.split("=", 1)[0].strip()
+        if "=" in line and name in left:
+            lines[i] = f"{name}={left.pop(name)}"
+    lines += [f"{k}={v}" for k, v in left.items()]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def x_login() -> None:
+    """Create a read-only access token through X's PIN sign-in and store it in .env."""
+    _require_keys(X_KEYS[:2])
+    first = _form_reply(_signed_request("POST", f"{X_OAUTH}/request_token", {"x_auth_access_type": "read"},
+                                        oauth_callback="oob"), "start")
+    link = f"{X_OAUTH}/authorize?oauth_token={first['oauth_token']}"
+    print(f"Opening X. If no page opens, use this link:\n{link}\n")
+    webbrowser.open(link)
+    pin = input("Click Authorize app, then type the PIN here: ").strip()
+    final = _form_reply(_signed_request("POST", f"{X_OAUTH}/access_token", {}, first["oauth_token_secret"],
+                                        oauth_token=first["oauth_token"], oauth_verifier=pin), "PIN")
+    values = {"X_ACCESS_TOKEN": final["oauth_token"], "X_ACCESS_TOKEN_SECRET": final["oauth_token_secret"]}
+    set_env_values(ENV_FILE, values)
+    print(f"Saved the new access token for @{final.get('screen_name', '?')} in .env.")
+
+
+def fetch_bookmarks(limit: int) -> list[str]:
+    """URLs of your newest bookmarks, newest first."""
+    user_id = _x_get("/users/me", {})["data"]["id"]
+    urls: list[str] = []
+    page_token = None
+    while len(urls) < limit:
+        params = {"max_results": str(min(limit - len(urls), 100))}
+        if page_token:
+            params["pagination_token"] = page_token
+        body = _x_get(f"/users/{user_id}/bookmarks", params)
+        # fxtwitter and X both resolve a post by id, so the name in the URL does not matter.
+        urls += [f"https://x.com/i/status/{post['id']}" for post in body.get("data", [])]
+        page_token = body.get("meta", {}).get("next_token")
+        if not page_token:
+            break
+    return urls[:limit]
+
+
+# ── one post ─────────────────────────────────────────────────────────────────
+
+def linked_article(post_text: str) -> str | None:
+    """The first outside link of a short post, else None."""
+    body, _, links = post_text.partition("\n\nReferenced links:\n")
+    own_text = body.split("\n\n", 1)[-1]
+    first = re.search(r"https?://\S+", links)
+    return first.group(0) if first and len(own_text) < SHORT_POST_CHARS else None
+
+
+def saved_source(url: str) -> str | None:
+    """Name of the source record that already holds this post, else None.
+
+    Matches on the post id: bookmarks give x.com/i/status/<id>, older records
+    hold x.com/<user>/status/<id> or twitter.com.
+    """
+    post_id = url.rsplit("/", 1)[-1]
+    sources = Path(os.environ.get("VAULT_PATH", "/Users/sakethv7/SakethVault")) / "_wiki" / "sources"
+    pattern = re.compile(rf"/status/{post_id}(?!\d)")
+    for f in sorted(sources.glob("*.md")):
+        if pattern.search(f.read_text(encoding="utf-8")):
+            return f.stem
+    return None
+
+
+def post_text(url: str) -> str:
+    text = wiki._fetch_url(url)
+    article = linked_article(text)
+    if article:
+        try:
+            text += f"\n\nLinked article ({article}):\n" + wiki._fetch_url(article)
+        except wiki.HTTPException:
+            pass   # the post itself is still usable
+    return text
+
+
+def post_images(url: str) -> list[dict]:
+    """Photos of a post and of the post it quotes, in the format the extractor takes."""
+    tweet = wiki._get_tweet(url)
+    photos = [p for t in (tweet, tweet.get("quote") or {}) for p in (t.get("media") or {}).get("photos", [])]
+    images, error = [], None
+    for photo in photos[:MAX_IMAGES]:
+        src = photo.get("url", "").split("?")[0]
+        if not src.startswith("https://pbs.twimg.com/"):
+            continue
+        try:
+            resp = httpx.get(src, params={"name": "medium"}, timeout=20)   # 1200 px: readable, far smaller than the original
+            resp.raise_for_status()
+        except httpx.HTTPError as e:
+            error = e   # the other images and the text are still usable
+            continue
+        images.append({"data": base64.b64encode(resp.content).decode(),
+                       "mediaType": resp.headers.get("content-type", "image/jpeg").split(";")[0]})
+    if error and not images:   # never judge an image post without its images
+        raise error
+    return images
+
+
+def decide(verdict: str, band: str) -> str:
+    """The auto-save table of ADR 4."""
+    if verdict != "ingest" or band == "duplicate":
+        return "skip"
+    return {"distinct": "create", "overlap": "append"}.get(band, "hold")
+
+
+def extract_useful(text: str, images: list[dict], url: str) -> dict:
+    """Extract a post. You bookmarked it, so one 'ingest' in 3 reads is enough to keep it.
+
+    Two rejections end it early: noise is rejected every time.
+    """
+    pages = [p["name"] for p in vault_reader.list_concept_pages()]
+    rejection, item = None, None
+    for _ in range(MAX_READS):
+        try:
+            item = wiki._extract_with_sonnet(text, images, url, pages)
+        except wiki.HTTPException as e:
+            if rejection or not _is_rejection(e):
+                raise
+            rejection = e
+            continue
+        if item.get("source_verdict", "ingest") == "ingest":
+            break
+    return item
+
+
+_STATED_PROMPT = """Below are a source and numbered claims that a tool wrote from it.
+Which claims does the source itself make?
+
+Keep a claim if the source says it in its text or images, in any wording.
+Drop a claim if it is only general knowledge, advice or an inference that the source does not give, even if it is true.
+A source that only asks a question makes no claim about the answer.
+
+SOURCE
+{source}
+
+CLAIMS
+{claims}
+
+Return ONLY this JSON: {{"stated": [<numbers of the claims to keep>]}}"""
+
+
+def stated_claims(claims: list[str], text: str, images: list[dict]) -> list[str]:
+    """The claims that come from the post. The extractor fills thin posts with its own knowledge."""
+    prompt = _STATED_PROMPT.format(source=text[:SOURCE_CHARS], claims="\n".join(f"{i}. {c}" for i, c in enumerate(claims, 1)))
+    blocks = [{"type": "image", "source": {"type": "base64", "media_type": i["mediaType"], "data": i["data"]}} for i in images]
+    raw = llm_client.complete(task="claim_source_check", model="claude-haiku-5-5", max_tokens=2000,
+                              messages=[{"role": "user", "content": blocks + [{"type": "text", "text": prompt}]}])
+    answer = re.search(r"\{.*?\}", raw, re.S)
+    if not answer:
+        raise ValueError(f"no claim list in the answer: {raw[:100]}")
+    keep = {int(n) for n in json.loads(answer.group(0))["stated"]}
+    return [c for i, c in enumerate(claims, 1) if i in keep]
+
+
+def _is_rejection(e: wiki.HTTPException) -> bool:
+    return e.status_code == 400 and str(e.detail).startswith("Content rejected")
+
+
+def review_post(url: str) -> dict:
+    """Extract and compare one post. Writes nothing. Never raises."""
+    known = saved_source(url)
+    if known:
+        return {"url": url, "action": "skip", "title": known, "page": "", "reason": "This post is already in the wiki."}
+    try:
+        text = post_text(url)
+        images = post_images(url) if len(text) < LONG_POST_CHARS else []
+        item = extract_useful(text, images, url)
+        if item.get("source_verdict", "ingest") == "ingest":
+            item["summary"] = stated_claims(item["summary"], text, images)
+            if not item["summary"]:
+                return {"url": url, "action": "skip", "title": item["title"], "page": "", "reason": "The post makes no claim of its own."}
+    except wiki.HTTPException as e:
+        return {"url": url, "action": "skip" if _is_rejection(e) else "failed", "title": "", "page": "", "reason": str(e.detail)}
+    except Exception as e:
+        return {"url": url, "action": "failed", "title": "", "page": "", "reason": f"{type(e).__name__}: {e}"[:200]}
+    verdict = item.get("source_verdict", "ingest")
+    report = capture_compare.build_report(item, pick=page_match.pick_page)
+    return {
+        "url": url,
+        "action": decide(verdict, report["band"]),
+        "title": item["title"],
+        "images": len(images),
+        "page": report["target_page"] or item["suggested_page"],
+        "reason": report["reason"] if verdict == "ingest" else f"Extractor verdict: {verdict}.",
+        "item": {**item, "url": url, "conflict_report": report},
+    }
+
+
+def image_note(result: dict) -> str:
+    n = result.get("images", 0)
+    return f" Read {n} image{'s' if n != 1 else ''}." if n else ""
+
+
+# ── saving ───────────────────────────────────────────────────────────────────
+
+def _vault() -> Path:
+    return Path(os.environ.get("VAULT_PATH", "/Users/sakethv7/SakethVault"))
+
+
+def _ledger_file() -> Path:
+    return _vault() / "_wiki" / "meta" / "saved_posts.jsonl"
+
+
+def read_ledger() -> dict[str, dict]:
+    """The last row of each post id."""
+    if not _ledger_file().exists():
+        return {}
+    rows = [json.loads(line) for line in _ledger_file().read_text(encoding="utf-8").splitlines() if line.strip()]
+    return {row["id"]: row for row in rows}
+
+
+def _record(row: dict) -> None:
+    with open(_ledger_file(), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"ts": datetime.now().isoformat(), **row}, ensure_ascii=False) + "\n")
+
+
+def save_post(result: dict) -> dict:
+    """Write one create or append. Returns the ledger row."""
+    item, report = dict(result["item"]), result["item"]["conflict_report"]
+    archive = ""
+    if result["action"] == "append":
+        target = report["target_page"]
+        archive = str(wiki.wiki_writer._archive_page(capture_compare.find_page_path(target), _vault()).relative_to(_vault()))
+        new = [c["claim"] for c in report["claims"] if c["verdict"] == "new"]
+        item.update(summary=new, resolution="append", suggested_page=target)
+    elif capture_compare.find_page_path(item["suggested_page"]):   # the matcher said this page is about something else
+        item["suggested_page"] = wiki.wiki_writer._free_slug(item["suggested_page"])
+    written = wiki.wiki_writer.write_approved(item)
+    slug = Path(written).stem
+    memory_store.index_page(slug)
+    row = {"id": result["url"].rsplit("/", 1)[-1], "url": result["url"], "action": result["action"], "title": result["title"],
+           "page": slug, "file": written, "archive": archive, "hash": capture_compare.page_hash(slug), "reason": result["reason"]}
+    _record(row)
+    return row
+
+
+def undo(post_id: str) -> str:
+    """Put a page back as it was before one save."""
+    row = read_ledger().get(post_id)
+    if not row or row["action"] not in ("create", "append"):
+        return "Nothing to undo for this post."
+    page = _vault() / row["file"]
+    if capture_compare.page_hash(row["page"]) != row["hash"]:
+        return f"'{row['page']}' changed after this save, so undo would lose later edits. Edit the page by hand."
+    if row["action"] == "append":
+        page.write_bytes((_vault() / row["archive"]).read_bytes())
+        memory_store.index_page(row["page"])
+    else:
+        wiki.wiki_writer._archive_page(page, _vault())
+        page.unlink()
+        memory_store.remove_page(row["page"])
+    source = saved_source(row["url"])
+    if source:
+        (_vault() / "_wiki" / "sources" / f"{source}.md").unlink()
+    _record({**row, "action": "undone"})   # stays in the ledger, so the post is not added again
+    return f"Undone: {row['title']} ({row['page']})"
+
+
+def _refresh(result: dict) -> None:
+    """Compare again if the target page changed after the post was judged."""
+    report = result["item"]["conflict_report"]
+    target = report["target_page"]
+    if target and capture_compare.page_hash(target) != report["target_hash"]:
+        report = capture_compare.build_report(result["item"], pick=lambda _: (target, report["score"]))
+        result["item"]["conflict_report"] = report
+        result.update(action=decide("ingest", report["band"]), reason=report["reason"])
+
+
+def _queue_for_review(result: dict) -> None:
+    """A conflict waits in the normal review queue."""
+    queue_manager.enqueue({**result["item"], "id": str(uuid.uuid4()), "source_type": "tweet",
+                           "queued_at": datetime.now().isoformat()})
+
+
+def save_all(results: list[dict]) -> None:
+    """Save the oldest bookmark first. Skips are recorded, so a post is judged once.
+
+    A conflict goes to the review queue. A failure is not recorded, so it is tried again.
+    """
+    for r in reversed(results):
+        try:
+            if r["action"] in ("create", "append", "hold"):
+                _refresh(r)
+            if r["action"] in ("create", "append"):
+                r["page"] = save_post(r)["page"]
+            elif r["action"] == "hold":
+                _queue_for_review(r)
+        except Exception as e:
+            r.update(action="failed", reason=f"{type(e).__name__}: {e}"[:200])
+        if r["action"] in ("skip", "hold"):
+            _record({"id": r["url"].rsplit("/", 1)[-1], "url": r["url"], "action": r["action"], "title": r["title"], "reason": r["reason"]})
+
+
+# ── command line ─────────────────────────────────────────────────────────────
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Add your useful X bookmarks to the wiki.")
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--save", action="store_true", help="add the useful bookmarks that were not judged before")
+    mode.add_argument("--undo", metavar="POST_ID", help="reverse one save")
+    mode.add_argument("--dry-run", action="store_true", help="show the actions, save nothing")
+    mode.add_argument("--x-login", action="store_true", help="sign in to X once and store the token in .env")
+    ap.add_argument("--limit", type=int, default=15)
+    args = ap.parse_args()
+    try:
+        if args.x_login:
+            x_login()
+            return 0
+        if args.undo:
+            print(undo(args.undo))
+            return 0
+        urls = fetch_bookmarks(args.limit)
+    except XError as e:
+        print(e, file=sys.stderr)
+        return 1
+    if args.save:
+        done = read_ledger()
+        urls = [u for u in urls if u.rsplit("/", 1)[-1] not in done]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(review_post, urls))
+    if args.save:
+        save_all(results)
+    for r in results:
+        print(f"{r['action'].upper():<7} {r['title'] or r['url']}\n        page: {r['page'] or '-'}\n        why:  {r['reason']}{image_note(r)}\n        {r['url']}\n")
+    print("Total:", dict(Counter(r["action"] for r in results)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

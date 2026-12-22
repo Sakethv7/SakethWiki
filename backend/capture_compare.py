@@ -198,20 +198,23 @@ def _diff_claims(claims: list[str], page_body: str) -> list[dict]:
     return out
 
 
-def build_report(item: dict) -> dict:
-    """Return a ConflictReport for an extracted item. Never raises."""
+def build_report(item: dict, pick=pick_target) -> dict:
+    """Return a ConflictReport for an extracted item. Never raises.
+
+    `pick(item)` returns (page slug or None, score) and chooses the page to compare with.
+    """
     try:
-        return _build_report(item)
+        return _build_report(item, pick)
     except Exception as e:  # never block a capture on the comparison
         logger.warning("capture_compare failed: %s", e)
         return _report("unknown", None, "", 0.0, [], "Could not compare with existing pages.", error=str(e)[:200])
 
 
-def _build_report(item: dict) -> dict:
+def _build_report(item: dict, pick) -> dict:
     claims = clip_claims(item)
     if not claims:
         return _report("unknown", None, "", 0.0, [], "Clip has no claims to compare.", error="no claims")
-    target, score = pick_target(item)
+    target, score = pick(item)
     if not target:
         return _report("distinct", None, "", score, [], "No close existing page. This will be a new page.")
     path = find_page_path(target)

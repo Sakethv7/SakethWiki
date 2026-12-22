@@ -1012,12 +1012,8 @@ def _is_tweet_url(url: str) -> bool:
     return bool(re.match(r"https?://(www\.)?(twitter\.com|x\.com)/\w+/status/\d+", url))
 
 
-def _fetch_tweet(url: str) -> str:
-    """
-    Fetch tweet via fxtwitter community API (api.fxtwitter.com).
-    Free, no API key, no cost, no LLM. Works for all public tweets.
-    Extracts: text, author, media descriptions, quoted tweets.
-    """
+def _get_tweet(url: str) -> dict:
+    """Raw post data from the fxtwitter community API (free, no key, public posts only)."""
     import re
     # Extract /username/status/id from twitter.com or x.com URLs
     m = re.search(r"(?:twitter\.com|x\.com)/(\w+)/status/(\d+)", url)
@@ -1039,7 +1035,16 @@ def _fetch_tweet(url: str) -> str:
     if data.get("code") != 200 or not data.get("tweet"):
         raise HTTPException(404, f"Tweet not found or private (id={tweet_id})")
 
-    tweet = data["tweet"]
+    return data["tweet"]
+
+
+def _fetch_tweet(url: str) -> str:
+    """
+    Post text for the LLM: text, author, media counts, quoted post, links.
+    No LLM call.
+    """
+    import re
+    tweet = _get_tweet(url)
     author = tweet.get("author", {})
     text = tweet.get("text", "")
     raw_text_obj = tweet.get("raw_text", {})
@@ -1127,7 +1132,7 @@ def _fetch_tweet(url: str) -> str:
         links_text = "\n\nReferenced links:\n" + "\n".join(f"- {u}" for u in ext_links)
 
     return (
-        f"Tweet by @{author.get('screen_name', username)} ({author.get('name', '')})\n"
+        f"Tweet by @{author.get('screen_name', '')} ({author.get('name', '')})\n"
         f"Posted: {created_at}\n"
         f"URL: {url}\n\n"
         f"{text}"

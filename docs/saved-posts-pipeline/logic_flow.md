@@ -1,0 +1,121 @@
+# Saved Posts Pipeline: Logic Flow
+
+## Visual Level
+
+```mermaid
+flowchart TD
+    A[Start the night job] --> B[Collect new saves]
+    B --> C[Take the next post, newest first]
+    C --> D{Did all its steps work?}
+    D -- yes --> E[Save, hold or skip it]
+    D -- no --> F{Has it failed 3 times?}
+    F -- no --> G[Try again tomorrow]
+    F -- yes --> H[Mark it failed and report it]
+    E --> I{Any posts left, under 15 done?}
+    G --> I
+    H --> I
+    I -- yes --> C
+    I -- no --> J[Write the brief and the report]
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class A,B,C,D,E,I,J new;
+    class F,G,H bad;
+```
+
+All steps are new: blue is the normal path and red is the failure path. One bad post never stops the run.
+
+## 1. States of a saved post
+
+The ledger holds one state for each post. A **state** says what must happen next.
+
+```mermaid
+stateDiagram-v2
+    [*] --> found: X bookmark
+    [*] --> waiting_text: LinkedIn link
+    waiting_text --> found: you send the text
+    waiting_text --> dismissed: you dismiss it
+    found --> saved: safe
+    found --> held: conflict or unknown
+    found --> skipped: not useful or nothing new
+    found --> failed: 3 failed nights
+    held --> saved: you approve
+    held --> dismissed: you reject
+    saved --> undone: you undo
+```
+
+*Caption: each post moves forward once. Only `found` posts enter the nightly work.*
+
+## 2. The night run
+
+On GitHub:
+
+1. Download `to-cloud.enc` and decrypt it. It holds the page text, the ledger and the topic scores.
+2. Read new X bookmarks. If X fails, record it and continue.
+3. Take up to 15 `found` posts, newest first. Get the text, and the images if the text is short. Extract the claims, pick the page, compare them, and apply the rules of ADR 4.
+4. Read blogs and news for the topics with the best scores.
+5. Pick the topic and write the brief.
+6. Encrypt the results and replace `from-cloud.enc`. Print only counts.
+
+On the Mac, when it wakes and every hour:
+
+1. Download `from-cloud.enc`. If its run id is already applied, stop.
+2. Compare each clip again if its target page changed since the upload.
+3. Apply each save as in section 3.
+4. Encrypt the new pages, ledger and scores, and replace `to-cloud.enc`.
+
+If the Mac is off for several nights, the job must not lose results. So `from-cloud.enc` keeps all results until `to-cloud.enc` shows that the Mac applied them.
+
+## 3. One automatic save
+
+The order matters here, because a stop in the middle must not cause a double save.
+
+1. Put the extracted item in the queue with its ledger id.
+2. If the action is `hold`, stop here. The item waits in the normal review queue.
+3. For an append, set `resolution` to `append` and copy the old page to `meta/replaced/`. If the copy fails, hold the item.
+4. Call the same decision function that the Approve button uses.
+5. Store the page name, the archive path and the new page hash in the ledger.
+
+If the Mac stops between steps 4 and 5, the ledger still says `found`. The next run calls `_find_duplicate`, finds the link in `sources/`, and marks the post `saved`. That post then has no Undo entry. The archive copy still exists on disk.
+
+## 4. Undo
+
+1. Read the ledger row. It must be `saved`.
+2. Compare the current page hash with the stored hash. If they differ, refuse, because a newer edit would be lost.
+3. For an append, restore the archive copy.
+4. For a new page, move the page to `meta/replaced/`. Nothing is deleted.
+5. Update the search index and set the state to `undone`. The job will not add that post again.
+
+## 5. The topic brief
+
+1. List the pages that the job changed in the last 7 days. Remove topics from the last 14 days, unless they have new facts.
+2. Pick the page with the most new claims. If there is none, use the current weighted pick.
+3. Choose the format from the page's shape. Architecture and mechanism pages get a design review.
+4. Run one web search for recent news on the topic.
+5. Ask the model for the brief. It may use only your page, its linked pages and the search results.
+6. Check that all fields exist, and that each link is in the input. Remove a link that is not.
+7. Store the brief under today's date.
+
+## 6. Failures
+
+| Failure | What happens | What you see |
+|---|---|---|
+| X refuses the token | X is skipped. Other steps run. | "Sign in to X again" (`--x-login`) |
+| X credit is used up (402) | X is skipped. Other steps run. | "Add X credit" |
+| Decryption fails | The run stops and changes nothing | "Last run: 2 days ago" |
+| GitHub skips a scheduled run | The next night reads both days | Nothing |
+| Post was deleted or is private | Marked `failed` after 3 nights | Listed in the report |
+| Model call fails | The client retries, then the post waits for tomorrow | Nothing, unless it fails 3 times |
+| An image does not load | The other images and the text are used. If none loads, the post waits for the next run | `failed` in the run output |
+| Page matcher gives no answer | Band is `unknown`, so the post is held | "Needs review" |
+| Compare fails | Band is `unknown`, so the post is held | "Needs review" |
+| Understanding update fails | Post is held and the page does not change | "Needs review" |
+| Archive copy fails | Post is held and the page does not change | "Needs review" |
+| Export has unknown columns | File stays in the inbox | "LinkedIn file not understood" |
+| Web search fails or has no key | Brief has no news section | A shorter brief |
+| Brief fails | The page title is shown, as today | A title only |
+| Whole job fails | The last report keeps its old date | Dashboard shows "last run: 2 days ago" |
+
+## Open questions
+
+1. A held post needs a notification. Until the phone change, it appears only in the Dashboard and the Mac notification text. Is that enough for the first weeks?
+2. Text from a web page is cut at 5,000 characters today. Long articles lose their end. Should this change raise the limit?
