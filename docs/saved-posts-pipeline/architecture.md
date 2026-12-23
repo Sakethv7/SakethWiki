@@ -65,8 +65,9 @@ This is one step above a script on the Mac. The step is needed because the job m
 | 2. Apply on the Mac | Ledger, auto-save, Undo, Dashboard list | Built as commands. Dashboard not started |
 | 3a. Night job | Workflow, encryption, hourly apply on the Mac | Live since 2026-12-22 |
 | 3b. Fact check | Checks the post and the wiki against primary sources (ADR 11) | Live since 2026-12-22 |
-| 3c. Whole post | Threads, all points, photos, clip notes and honest summaries (ADR 12 to 15) | Built, live when merged |
-| 3d. Topic of the day | Blogs, news and brief | Not started |
+| 3c. Whole post | Threads, all points, photos, clip notes and honest summaries (ADR 12 to 15) | Merged 2026-12-22. First night run pending |
+| 3d. Video clips | Speech and frames of clips up to 5 minutes (ADR 16, ADR 17) | Built 2026-12-22, live when merged |
+| 3e. Topic of the day | Blogs, news and brief | Not started |
 | 4. Adaptive topics | Score and taps | Not started |
 | 5. Phone | Its own design | Not started |
 
@@ -121,6 +122,42 @@ This change adds no component and no service. The tier stays the same: a set of 
 | `fact_check.py` | Counts the searches of a night. |
 | `wiki_writer.py` | Writes careful summaries and the counts line. The table shows all points. |
 | `nightly.py` | Sets the search limit and reports posts that wait. |
+
+## Video clips
+
+### Visual Level
+
+```mermaid
+flowchart TD
+    A[Collect the thread] --> B{Is there a video clip up to 5 minutes?}
+    B -- no --> F[Judge the post]
+    B -- yes --> C[Download it]
+    C --> D[Open it in a process without keys]
+    D --> E{Did that work?}
+    E -- yes --> G[Add transcript and frames to the post]
+    E -- no --> H[Add a note: not watched]
+    G --> F
+    H --> F
+    F --> I[Check the facts and save]
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class A,F,I old;
+    class B,C,D,E,G new;
+    class H bad;
+```
+
+Grey exists today, blue is new or changed, and red is the failure path. One new file turns a clip into text and pictures before the post is judged.
+
+The tier stays the same: a set of single-process scripts, plus one short helper process for each clip. It changes these files:
+
+| File | Change |
+|---|---|
+| `clips.py` (new) | Opens one video, writes a transcript and up to 12 frames. Holds no keys. |
+| `saved_posts.py` | Downloads the clips, starts `clips.py`, and gives the result to the extractor. |
+| `wiki_writer.py` | Writes the transcript in the source record. |
+| `requirements-clips.txt` (new) | Exact versions of the speech and video packages. |
+| `nightly.yml` | Installs these packages. The time limit is 45 minutes. |
 
 ## How the wiki evolves
 
@@ -184,8 +221,9 @@ A post that you saved yourself is probably a better signal than a general clip, 
 15. **Pages with no source.** 169 of 250 sections have no link. Should a later job check old pages, or only pages that a new post touches? The plan is the second.
 16. **Repeated work.** A post that waits for searches is read again the next night. That costs a few model calls. Is it worth storing the points?
 17. **Unstable page choice.** The post about sub-agents went to another page when I judged it again. This is the weak page picker of question 12.
+18. **Speed on GitHub.** The speech step is measured only on the Mac. If 15 clips of 5 minutes arrive in one night, is 45 minutes enough? The first run must measure it.
 7. **Feed list.** Which company blogs do you want? A start: Anthropic, OpenAI, Netflix, Uber, Databricks. Each feed address must be checked.
 8. **LinkedIn export contents.** Deferred with ADR 3.
-9. **Images.** A post can hold its content in images. Built, see ADR 8. Videos stay unread.
+9. **Images.** A post can hold its content in images. Built, see ADR 8 and ADR 15. Video clips: see ADR 16.
 10. **Unstable verdict.** The extractor gives a short post a different verdict on each run. In 4 runs each, 2 of 4 posts changed between save and skip. Fixed by ADR 9.
 11. **Image server.** On 2026-12-22 the home router could not find `pbs.twimg.com`. Two image posts wait for it.

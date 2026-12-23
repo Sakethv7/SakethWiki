@@ -210,6 +210,41 @@ New fields of a ledger row:
 
 The public log gets one new count: `waiting_for_searches`. It holds no text.
 
+### Video clips
+
+#### Visual Level
+
+```mermaid
+flowchart TD
+    A[Call read_clip with a file] --> B[Start clips.py without keys]
+    B --> C{Did it return JSON in time?}
+    C -- no --> D[Return nothing, so the clip gets a note]
+    C -- yes --> E[Return the transcript and the frames]
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class A,B,C,E new;
+    class D bad;
+```
+
+Blue is new and red is the failure path. The helper has one input, a file, and one output, JSON. If the helper itself does not work, `read_clip` raises an error and the post is tried again.
+
+```bash
+python backend/clips.py <video file> --frames <n>   # prints JSON, needs no key
+```
+
+```json
+{"language": "en", "transcript": [{"at": 15, "text": "..."}], "frames": ["<base64 JPEG>"]}
+```
+
+```python
+# saved_posts.py
+def read_clip(path: Path, frames: int) -> dict | None: ...           # None if the file cannot be read, crashes the helper or takes over 5 minutes
+def clip_material(posts: list[dict]) -> tuple[str, list[dict], int]: ...   # (text, frames, seconds not watched). Raises on a network error
+```
+
+`clip_seconds` in the ledger keeps its meaning: the seconds that were not watched. A new field `clip_watched` holds the seconds that were read. The item field `clip_transcript` holds the text that goes into the source record. The helper prints `null` for a file that it cannot read.
+
 ## Invariants
 
 1. A post id appears once in the ledger.
@@ -224,6 +259,8 @@ The public log gets one new count: `waiting_for_searches`. It holds no text.
 10. The wiki never corrects a page without a checked quote from a primary source.
 11. One night never uses more than 30 searches.
 12. A post is never saved with part of its facts unchecked because of the limit.
+13. The process that opens a video gets no keys.
+14. The public log never holds a transcript or a frame.
 
 ## Access from the phone
 

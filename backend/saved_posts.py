@@ -19,7 +19,10 @@ import json
 import os
 import re
 import secrets
+import subprocess
 import sys
+import tempfile
+import threading
 import time
 import uuid
 import webbrowser
@@ -46,6 +49,11 @@ ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 X_KEYS = ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_TOKEN_SECRET")
 MAX_READS = 3   # the extractor changes its mind about short posts
 MAX_IMAGES = 8
+MAX_CLIP_SECONDS = 300   # for each post
+MAX_FRAMES = 12          # for each post
+MAX_CLIP_BYTES = 100_000_000
+CLIP_BITRATE = 2_200_000   # X's 720p file. Text in the 360p file is too small to read.
+CLIP_TIMEOUT = 300
 MAX_POINTS = 10   # the model sometimes writes more than the rule allows
 SOURCE_CHARS = 10_000   # the most text the extractor reads
 POINT_RULE = (
@@ -54,6 +62,7 @@ POINT_RULE = (
     "products and newsletters. Each bullet 1-2 sentences, in neutral, precise technical prose (no first-person, no 'I learned'). "
     "State facts and mechanisms directly.")
 SHORT_POST_CHARS = 400   # a post shorter than this that links out is mostly a pointer to the article
+_one_clip = threading.Lock()   # the speech step uses all processor cores
 
 
 class XError(Exception):
@@ -206,8 +215,75 @@ def handled_with(post_id: str, thread: list[str]) -> str | None:
     return next((i for i in thread if i != post_id and saved_source(f"https://x.com/i/status/{i}")), None)
 
 
-def clip_seconds(posts: list[dict]) -> int:
-    return round(sum(v.get("duration") or 0 for p in posts for v in (p.get("media") or {}).get("videos") or []))
+def post_clips(posts: list[dict]) -> list[dict]:
+    """Videos of the posts and of the posts they quote, in order."""
+    return [v for post in posts for t in (post, post.get("quote") or {}) for v in (t.get("media") or {}).get("videos") or []]
+
+
+def _seconds(clip: dict) -> int:
+    return max(1, round(clip.get("duration") or 0))   # X gives some short loops a length of 0
+
+
+def clip_url(clip: dict) -> str | None:
+    """The 720p MP4 file on X's video server, or the best smaller one."""
+    files = [f for f in clip.get("formats") or [] if f.get("container") == "mp4" and f["url"].startswith("https://video.twimg.com/")]
+    small = [f for f in files if (f.get("bitrate") or 0) <= CLIP_BITRATE]
+    return max(small, key=lambda f: f.get("bitrate") or 0)["url"] if small else None
+
+
+def download_clip(url: str, path: Path) -> bool:
+    """False if the file is too large. Raises on a network error, so the post is tried again."""
+    size = 0
+    with httpx.stream("GET", url, headers={"User-Agent": "personal-wiki/1.0"}, timeout=60) as resp, open(path, "wb") as f:
+        resp.raise_for_status()
+        for chunk in resp.iter_bytes():
+            size += len(chunk)
+            if size > MAX_CLIP_BYTES:
+                return False
+            f.write(chunk)
+    return True
+
+
+def read_clip(path: Path, frames: int) -> dict | None:
+    """Open a stranger's video in a process that gets no keys. None if the file cannot be read.
+
+    Raises if the helper itself does not work, for example if its packages or its model are missing.
+    """
+    helper = [sys.executable, "-I", str(Path(__file__).with_name("clips.py")), str(path), "--frames", str(frames)]
+    try:
+        done = subprocess.run(helper, env={}, capture_output=True, text=True, timeout=CLIP_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return None
+    if done.returncode < 0:   # the file crashed it
+        return None
+    if done.returncode:
+        raise RuntimeError(f"the clip reader does not work: {(done.stderr.strip().splitlines() or ['no message'])[-1]}")
+    return json.loads(done.stdout)
+
+
+def _clip_text(clip: dict, read: dict) -> str:
+    said = "\n".join(f"[{line['at'] // 60}:{line['at'] % 60:02d}] {line['text']}" for line in read["transcript"])
+    speech = f"Automatic transcript of the clip. It can mishear names:\n{said}" if said else "The clip has no speech."
+    return f"Video clip of {_seconds(clip)} s.\n{speech}"
+
+
+def clip_material(posts: list[dict]) -> tuple[str, list[dict], int]:
+    """(text, frames, seconds not watched) of the clips in these posts."""
+    clips, fits, used = post_clips(posts), [], 0
+    for clip in clips:
+        if used + _seconds(clip) <= MAX_CLIP_SECONDS and clip_url(clip):
+            fits.append(clip)
+            used += _seconds(clip)
+    texts, frames, watched = [], [], 0
+    for clip in fits[:MAX_FRAMES]:
+        with tempfile.TemporaryDirectory() as folder, _one_clip:
+            path = Path(folder) / "clip.mp4"
+            read = read_clip(path, MAX_FRAMES // min(len(fits), MAX_FRAMES)) if download_clip(clip_url(clip), path) else None
+        if read:
+            texts.append(_clip_text(clip, read))
+            frames += [{"data": f, "mediaType": "image/jpeg"} for f in read["frames"]]
+            watched += _seconds(clip)
+    return "\n\n".join(texts), frames, sum(map(_seconds, clips)) - watched
 
 
 def thread_text(posts: list[dict]) -> str:
@@ -315,22 +391,26 @@ def review_post(url: str) -> dict:
         posts = read_thread(url)
         thread = [p["id"] for p in posts]
         other = handled_with(post_id, thread)
-        clip = clip_seconds(posts)
+        total = sum(map(_seconds, post_clips(posts)))
+        said, frames, missed = ("", [], total) if other else clip_material(posts)
         result = ({"url": url, "action": "skip", "title": "", "page": "", "reason": f"Post {other} of the same thread was already handled."}
-                  if other else _judge(url, posts))
+                  if other else _judge(url, posts, said, frames))
     except Exception as e:
         return {"url": url, "action": "failed", "title": "", "page": "", "reason": f"{type(e).__name__}: {e}"[:200]}
-    reason = f"{result['reason'].rstrip('. ')}. A clip of {clip} s was not watched." if clip else result["reason"]
+    reason = f"{result['reason'].rstrip('. ')}. {missed} s of video were not watched." if missed else result["reason"]
     if "item" in result:
-        result["item"]["clip_seconds"] = clip
-    return {**result, "reason": reason, "thread": thread, "clip_seconds": clip}
+        result["item"].update(clip_seconds=missed, clip_transcript=said)
+    return {**result, "reason": reason, "thread": thread, "clip_seconds": missed, "clip_watched": total - missed}
 
 
-def _judge(url: str, posts: list[dict]) -> dict:
+def _judge(url: str, posts: list[dict], said: str = "", frames: list[dict] | None = None) -> dict:
     """Extract, compare and check the joined posts of one thread."""
     try:
-        text = thread_text(posts)
-        images = post_images(posts)
+        text = thread_text(posts) + (f"\n\n---\n\n{said}" if said else "")
+        if frames:
+            text += f"\n\nThe last {len(frames)} attached images are frames of the video, in time order."
+        photos = post_images(posts)
+        images = photos + (frames or [])
         item = extract_useful(text, images, url)
         if item.get("source_verdict", "ingest") == "ingest":
             item["summary"] = stated_claims(item["summary"][:MAX_POINTS], text, images)
@@ -357,7 +437,7 @@ def _judge(url: str, posts: list[dict]) -> dict:
         "url": url,
         "action": action,
         "title": item["title"],
-        "images": len(images),
+        "images": len(photos),
         "page": report["target_page"] or item["suggested_page"],
         "reason": reason,
         "item": {**item, "url": url, "conflict_report": report},
@@ -475,7 +555,8 @@ def read_ledger() -> dict[str, dict]:
 
 
 def _thread_fields(result: dict) -> dict:
-    return {"thread": result.get("thread", []), "clip_seconds": result.get("clip_seconds", 0)}
+    return {"thread": result.get("thread", []), "clip_seconds": result.get("clip_seconds", 0),
+            "clip_watched": result.get("clip_watched", 0)}
 
 
 def _record(row: dict) -> None:
@@ -555,7 +636,7 @@ def _refresh(result: dict) -> None:
             report["reason"] = "The page changed after the fact check. " + result["reason"]
             result.update(action="hold", reason=report["reason"])
             return
-        report = capture_compare.build_report(result["item"], pick=lambda _: (target, report["score"]))
+        report = capture_compare.build_report(result["item"], pick=lambda _: (target, report["match_score"]))
         result["item"]["conflict_report"] = report
         result.update(action=decide("ingest", report["band"]), reason=report["reason"])
 

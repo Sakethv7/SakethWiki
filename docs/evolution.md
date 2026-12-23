@@ -20,10 +20,11 @@ flowchart TD
     N --> O[E13: a rejection needs the larger model too]
     O --> P[E14: read the whole post, and say how sure a summary is]
     P --> Q[E15: whole posts are read, and summaries name what is unproven]
+    Q --> R[E16: speech and frames recover the content of a clip]
     classDef old fill:#e5e7eb,stroke:#6b7280,color:#000;
     classDef now fill:#bfdbfe,stroke:#1d4ed8,color:#000;
     class A,J old;
-    class C,F,G,H,I,K,L,M,N,O,P,Q now;
+    class C,F,G,H,I,K,L,M,N,O,P,Q,R now;
 ```
 
 Grey is a replaced belief, blue is current, and the uncolored E3 step is narrowed. The direction moved from "ask the user questions" to "bring the user something new".
@@ -200,6 +201,28 @@ Grey is a replaced belief, blue is current, and the uncolored E3 step is narrowe
 | Limit | The longest thread has 2 posts. The 4 posts with clips are jokes and gossip, so a useful post with a clip is not tested. The summary test has 4 pages, and it looked for words such as "one author argues". |
 | Status | current |
 | ADR | `docs/saved-posts-pipeline/adr.md` ADR 12, ADR 13, ADR 14, ADR 15 |
+
+### E16 (2026-12-22): A clip can hold the content of a post, and speech plus frames recover it
+
+| Line | |
+|---|---|
+| Came from | E15, and the owner's question about clips up to 5 minutes |
+| Evidence | Measured with the extractor of the app on 7 clips. An explainer with speech went from a skip to 5 or 6 points in 7 of 7 tries. Silent demos gave 3 to 6 points in 9 of 9 tries when the post said almost nothing. All 4 numbers read from one demo were correct. A rally and a meme stayed rejected. |
+| Against | If the post already explains the demo, the clip adds nothing: 6 points on average with it, 7 without. After one try I believed that silent clips are useless. The repeats showed that this was wrong. |
+| Limit | One explainer with speech. Claude chose the technical clips, and replaced the text of 3 posts for the silent test. Only the Mac was timed. I did not fact check the points. |
+| Status | current |
+| ADR | `docs/saved-posts-pipeline/adr.md` ADR 16, ADR 17 |
+
+### E17 (2026-12-22): The clip reader works in the real pipeline, and the trial found an older bug
+
+| Line | |
+|---|---|
+| Came from | E16, and the owner's approval of ADR 16 and ADR 17 |
+| Evidence | Measured: 4 real posts through the full code on a copy of the wiki, with the fact check replaced by a stub. The explainer (217 s) and a silent demo (35 s) gave 6 and 8 points. The rally (45 s) and the meme (261 s) were rejected. The helper took 2 to 25 s for each clip on the Mac. |
+| Against | In the first trial the explainer went to review, not to the wiki. The cause was an older bug: if two posts of one night go to the same page, the second comparison read a field that does not exist. It is fixed, with a test. A second run gave a new page. |
+| Limit | The fact check of clip points and the speed on GitHub are not measured. |
+| Status | current |
+| ADR | `docs/saved-posts-pipeline/adr.md` ADR 16, ADR 17 |
 
 ## Open
 

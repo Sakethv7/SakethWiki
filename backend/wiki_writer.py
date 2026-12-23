@@ -611,7 +611,8 @@ def _write_source_record(item: dict, evolution: dict = None) -> None:
         if open_questions:
             deep_section += f"\n### Open Questions\n{chr(10).join(f'- {q}' for q in open_questions)}\n"
 
-    clip = f"\n**Not watched:** a clip of {item['clip_seconds']} s" if item.get("clip_seconds") else ""
+    clip = f"\n**Not watched:** {item['clip_seconds']} s of video" if item.get("clip_seconds") else ""
+    speech_section = f"\n## Video\n{item['clip_transcript']}\n" if item.get("clip_transcript") else ""
     evo_section = ""
     if evolution:
         evo_type   = evolution.get("evolution_type", "")
@@ -640,7 +641,7 @@ deep_research: {bool(lenses)}
 {chr(10).join(f"- {c}" for c in item.get('key_concepts', []))}
 
 ## Wikilinks
-{", ".join(f"[[{w}]]" for w in item.get('suggested_wikilinks', []))}{evo_section}{deep_section}
+{", ".join(f"[[{w}]]" for w in item.get('suggested_wikilinks', []))}{evo_section}{deep_section}{speech_section}
 """
     _atomic_write(source_path, content)
 
