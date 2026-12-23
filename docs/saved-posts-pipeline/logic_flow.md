@@ -138,7 +138,7 @@ Grey exists today, blue is new or changed, and red is the failure path. A post i
 3. If the ledger or a source record holds one of their ids, skip the post.
 4. Join the texts. Add the quoted post, a linked article and the text of an X article as today.
 5. Load up to 8 photos of the joined posts. If none loads, the post fails.
-6. If there is a clip, add its length to the result.
+6. If there is a clip, read it as section 8 says. Add the length that was not watched to the result.
 7. Extract 1 to 10 points. Ignore promotion. Remove points that the posts do not make.
 8. Sort the points. Reserve one search for each fact. If they do not fit, reserve nothing and leave the post with the action `waiting`.
 9. Check the facts and save, as in section 6.
@@ -146,7 +146,46 @@ Grey exists today, blue is new or changed, and red is the failure path. A post i
 
 The posts of a night run in parallel, so step 8 uses a lock. Newer bookmarks can take the searches first.
 
-## 8. Failures
+## 8. A video clip
+
+### Visual Level
+
+```mermaid
+flowchart TD
+    A[Take the next clip of the post] --> B{Does it fit in the 5 minutes of this post?}
+    B -- no --> C[Note its length as not watched]
+    B -- yes --> D{Did it download?}
+    D -- no --> E[Fail the post and try the next night]
+    D -- yes --> F{Did the helper read it?}
+    F -- no --> C
+    F -- yes --> G[Add its transcript and frames]
+    G --> H{Any clips left?}
+    C --> H
+    H -- yes --> A
+    H -- no --> I[Judge the post]
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class I old;
+    class A,B,D,F,G,H new;
+    class C,E bad;
+```
+
+Grey exists today, blue is new or changed, and red is the failure path. A network error is tried again. A file that cannot be read gets a note, because it would fail each night.
+
+1. List the clips of the thread and of the quoted posts, in order.
+2. Take clips until their total length is 300 seconds. Note the rest.
+3. Download the 720p MP4 file. Accept only `https://video.twimg.com/`, with no redirect, and 100 MB at most.
+4. Start `clips.py` with an empty environment and a limit of 5 minutes.
+5. The helper removes parts with no speech, and writes the transcript with a time for each line.
+6. The helper looks at one frame for each second, and keeps up to 12 that differ most.
+7. Add the transcript to the post text, with the warning that it is automatic. Add the frames after the photos.
+8. Go on with step 7 of section 7. The claims must come from the text, the photos, the transcript or the frames.
+9. Delete the video. Keep the transcript in the source record.
+
+Clips are read one at a time, because the speech step uses all processor cores.
+
+## 9. Failures
 
 | Failure | What happens | What you see |
 |---|---|---|
@@ -160,7 +199,8 @@ The posts of a night run in parallel, so step 8 uses a lock. Newer bookmarks can
 | Page matcher gives no answer | Band is `unknown`, so the post is held | "Needs review" |
 | The thread does not load | Post failed | Nothing. The post is tried again the next night |
 | The night has no searches left | Post waits | A count of waiting posts in the log |
-| The post has a clip | The text and photos are used | "Clip not watched" in the source record and the ledger |
+| A clip does not download, or the clip packages or speech model are missing | Post failed | Nothing. The post is tried again the next night |
+| A clip is too long, or cannot be read | The text and photos are used | "Clip not watched" in the source record and the ledger |
 | The search service fails | The post is not judged, and the job fails | A notification. The post is tried again the next night |
 | Search finds no official page | The claim is "not settled" | The label "unverified", or a review if the wiki disagrees |
 | The quote is not in the page | The claim is "not settled" | Same as above |

@@ -697,8 +697,114 @@ Grey exists today, blue is new or changed, and red is the failure path. If a pos
 
 **Options for clips.** (a) Ignore them silently, as today. (b) Use the text and add a note. (c) Get the speech as text and read some frames.
 
-**Choice for clips.** (b). Option (c) needs a download, a speech model and more run time. Build it only if the notes show that you lose useful posts.
+**Choice for clips.** (b). ADR 16 replaced this choice. Option (c) needs a download, a speech model and more run time. Build it only if the notes show that you lose useful posts.
 
 **Consequences.** You can see which posts need your own look.
 
 **Given up.** The content of a clip stays out of the wiki. A post with a clip and no useful text is a skip.
+
+## ADR 16: Read a video clip through its speech and its frames
+
+Status: approved and built on 2026-12-22. The first night run on GitHub is pending. It replaces the choice for clips in ADR 15.
+
+### Visual Level
+
+Explainer for ADR 16 and ADR 17: [adr-16-17-video-clips.html](../visuals/adr-16-17-video-clips.html)
+
+```mermaid
+flowchart TD
+    A[Find a video clip in the post] --> B{Is it 5 minutes or shorter?}
+    B -- no --> C[Note that it was not watched]
+    B -- yes --> D{Did the download work?}
+    D -- no --> E[Try the post again the next night]
+    D -- yes --> F{Can the file be read?}
+    F -- no --> C
+    F -- yes --> G[Write down the speech, if there is any]
+    G --> H[Pick up to 12 different frames]
+    H --> I[Judge post, speech and frames together]
+    C --> I
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class I old;
+    class A,B,D,F,G,H new;
+    class C,E bad;
+```
+
+Grey exists today, blue is new or changed, and red is the failure path. A clip becomes text and pictures, and then the steps of today handle it.
+
+**Context.** Claude reads text and images, not video. Today the job only notes the length of a clip. So a post whose content is in its clip is lost.
+
+**Terms.** A **frame** is one picture of a video. A **transcript** is speech written as text. **Whisper** is a free speech model that runs on a normal computer.
+
+**What I measured.** I used 5 technical clips from public posts and 2 of your bookmarks. The extractor was the one of the app.
+
+| Case | Without the clip | With the clip |
+|---|---|---|
+| Explainer with speech, and a short post | Not useful, so it is a skip | 5 to 6 points in 7 of 7 tries |
+| Silent demo, and a post that says almost nothing | Not tested, there is no content to read | 3 to 6 points in 9 of 9 tries |
+| Silent demo, and a post that explains it | 7 points on average | 6 points on average, which is inside the normal variation |
+| Rally and meme from your bookmarks | Rejected | Rejected |
+
+The numbers that it read from one demo were all correct: 4 of 4. For the "says almost nothing" case I replaced the text of 3 posts with one sentence.
+
+**Options.** (a) Speech only. (b) Speech and frames. (c) Send the video to Gemini, which accepts video in one call. (d) Keep the note of today.
+
+**Choice.** (b) for each clip up to 5 minutes. One rule for all clips is simpler than a rule for each type. Option (a) loses silent demos. It also loses exact numbers that only the screen shows. Option (c) needs one more paid service, and it leaves no transcript to check a claim against.
+
+**Details.**
+
+- Take the 720p file. Text on the 360p file is too small.
+- Use the Whisper model `base`. It is about 140 MB. The larger model `small.en` made fewer errors, but it took twice as long, and it failed on clips that are not in English.
+- A filter removes parts with no speech first. Without speech, the transcript is empty.
+- Look at one frame for each second. Keep the frames that differ most, 12 at most.
+- If a post has several clips, read them in order until 5 minutes are used. Note the rest.
+- Tell the extractor that the transcript is automatic and can mishear names. In the test it wrote "Matt" for "mat".
+- Keep the transcript in the source record, so you can check a point.
+- If a post has several clips, they share the 12 frames.
+
+**Cost.** No fee for the speech. One call with 12 frames has about 20,000 tokens, which is $0.002. A post needs 2 to 4 such calls, so less than 1 cent. Speech for a clip of 217 seconds took 5 to 10 seconds on this Mac. The GitHub machine is slower, and I have not measured it.
+
+**Consequences.** Posts whose content is in a clip can enter the wiki. The fact check, the labels and the limit of 30 searches stay the same.
+
+**Given up.** A fast action between two seconds can be missed. A point does not name its time in the clip. Clips over 5 minutes stay unread.
+
+## ADR 17: Open video files in a separate process that has no keys
+
+Status: approved and built on 2026-12-22. The first night run on GitHub is pending.
+
+### Visual Level
+
+Explainer for ADR 16 and ADR 17: [adr-16-17-video-clips.html](../visuals/adr-16-17-video-clips.html)
+
+```mermaid
+flowchart TD
+    A[Download the clip from the video server of X] --> B{Is it from that server and under 100 MB?}
+    B -- no --> C[Note that the clip was not watched]
+    B -- yes --> D[Start a second process without any keys]
+    D --> E{Did it finish in 5 minutes?}
+    E -- no --> C
+    E -- yes --> F[Read back the transcript and frames]
+    F --> G[Judge the post]
+    C --> G
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class G old;
+    class A,B,D,E,F new;
+    class C bad;
+```
+
+Grey exists today, blue is new or changed, and red is the failure path. The process that opens the video cannot read a key from its own environment.
+
+**Context.** A video file comes from a stranger. The software that opens it is large, and such software has had security bugs. The night job holds your keys.
+
+**Options.** (a) Open the video inside the night job. (b) Open it in a second process with an empty environment. (c) Open it in a second GitHub job that has no secrets.
+
+**Choice.** (b). I tested the speech step with an empty environment on Python 3.9, and it works.
+
+**Also needed.** 27 new packages with exact versions, in their own file. The newest version of the video package `av` breaks Whisper, so `av` stays at 15.1.0. The time limit of the night job rises from 20 to 45 minutes. The model has a fixed revision.
+
+**Consequences.** The hourly job on your Mac does not need the new packages. Only `--save` and `--dry-run` on the Mac need them. Without them, a post with a clip fails and is tried again. It is never judged without its clip because a package is missing.
+
+**Given up.** This is not a full wall. Both processes run as the same user, so a strong attack could still reach the first one. Option (c) is safer, but the clips must then pass between two jobs in a public repository, encrypted. More packages also mean more code to trust.

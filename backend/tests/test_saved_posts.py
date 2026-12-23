@@ -211,15 +211,110 @@ def test_two_posts_of_one_thread_in_the_same_night_are_saved_once(vault):
     assert (first["action"], second["action"]) == ("create", "skip")
 
 
-def test_a_clip_is_named_in_the_reason_the_ledger_and_the_source_record(vault, monkeypatch):
-    video = {"media": {"videos": [{"duration": 44.6}]}}
-    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [{**_post(42, "a"), **video}])
-    monkeypatch.setattr(saved_posts, "_judge", lambda url, posts: _result("create"))
+def _clip(seconds, name="a", bitrate=2_176_000, host="video.twimg.com"):
+    return {"duration": seconds, "formats": [{"container": "mp4", "bitrate": bitrate, "url": f"https://{host}/{name}.mp4"}]}
+
+
+def _with_clips(*clips):
+    return {**_post(42, "a"), "media": {"videos": list(clips)}}
+
+
+@pytest.fixture
+def reader(monkeypatch):
+    """A clip reader that needs no network, no model and no video. Records (url, frame limit)."""
+    calls = []
+    monkeypatch.setattr(saved_posts, "download_clip", lambda url, path: calls.append([url]) or True)
+
+    def read(path, frames):
+        calls[-1].append(frames)
+        return {"language": "en", "transcript": [{"at": 75, "text": "Cache the keys."}], "frames": ["AA"] * 2}
+    monkeypatch.setattr(saved_posts, "read_clip", read)
+    return calls
+
+
+def test_a_long_clip_is_named_in_the_reason_the_ledger_and_the_source_record(vault, monkeypatch, reader):
+    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [_with_clips(_clip(300.6))])
+    monkeypatch.setattr(saved_posts, "_judge", lambda *a: _result("create"))
     r = saved_posts.review_post(URL)
     saved_posts.save_all([r])
-    assert "A clip of 45 s was not watched." in r["reason"]
-    assert saved_posts.read_ledger()["42"]["clip_seconds"] == 45
-    assert "**Not watched:** a clip of 45 s" in next((vault / "sources").glob("*.md")).read_text(encoding="utf-8")
+    row = saved_posts.read_ledger()["42"]
+    assert not reader and "301 s of video were not watched." in r["reason"]
+    assert (row["clip_seconds"], row["clip_watched"]) == (301, 0)
+    assert "**Not watched:** 301 s of video" in next((vault / "sources").glob("*.md")).read_text(encoding="utf-8")
+
+
+def test_a_short_clip_reaches_the_extractor_and_its_transcript_is_kept(vault, monkeypatch, reader):
+    got = {}
+
+    def extract(text, images, url):
+        got.update(text=text, images=images)
+        return {**_result("create")["item"], "source_verdict": "ingest"}
+    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [_with_clips(_clip(300))])
+    monkeypatch.setattr(saved_posts, "post_images", lambda posts: [{"data": "photo", "mediaType": "image/png"}])
+    monkeypatch.setattr(saved_posts, "extract_useful", extract)
+    monkeypatch.setattr(saved_posts, "stated_claims", lambda claims, text, images: claims)
+    monkeypatch.setattr(saved_posts, "check_facts", lambda *a: ("create", "checked"))
+    monkeypatch.setattr(saved_posts.page_match, "pick_page", lambda item: (None, 0.0))
+    r = saved_posts.review_post(URL)
+    saved_posts.save_all([r])
+    assert "[1:15] Cache the keys." in got["text"] and "can mishear names" in got["text"]
+    assert [i["data"] for i in got["images"]] == ["photo", "AA", "AA"]
+    assert r["images"] == 1 and "not watched" not in r["reason"]
+    assert saved_posts.read_ledger()["42"]["clip_watched"] == 300
+    assert "The last 2 attached images are frames" in got["text"]
+    record = next((vault / "sources").glob("*.md")).read_text(encoding="utf-8")
+    assert "[1:15] Cache the keys." in record and "attached images" not in record
+
+
+def test_clips_share_the_time_and_the_frames_of_one_post(reader):
+    post = {**_with_clips(_clip(200, "a"), _clip(150, "b")), "quote": {"media": {"videos": [_clip(60, "c")]}}}
+    text, frames, missed = saved_posts.clip_material([post])
+    assert [(u[-5:], n) for u, n in reader] == [("a.mp4", 6), ("c.mp4", 6)]
+    assert missed == 150 and len(frames) == 4
+
+
+def test_only_the_720p_file_from_the_video_server_is_used():
+    formats = [f for rate, host in ((832_000, "video.twimg.com"), (2_176_000, "video.twimg.com"), (10_368_000, "video.twimg.com"),
+                                    (2_000_000, "evil.example")) for f in _clip(9, str(rate), rate, host)["formats"]]
+    assert saved_posts.clip_url({"formats": formats}) == "https://video.twimg.com/2176000.mp4"
+    assert saved_posts.clip_url(_clip(9, host="video.twimg.com.evil.example")) is None
+
+
+def test_a_clip_that_does_not_download_fails_the_post(monkeypatch):
+    def down(*a, **k):
+        raise saved_posts.httpx.ConnectError("no DNS")
+    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [_with_clips(_clip(10))])
+    monkeypatch.setattr(saved_posts.httpx, "stream", down)
+    assert saved_posts.review_post(URL)["action"] == "failed"
+
+
+def test_a_clip_over_the_size_limit_is_not_read(monkeypatch, tmp_path):
+    client = saved_posts.httpx.Client(transport=saved_posts.httpx.MockTransport(lambda req: saved_posts.httpx.Response(200, content=b"x" * 50)))
+    monkeypatch.setattr(saved_posts.httpx, "stream", client.stream)
+    assert saved_posts.download_clip("https://video.twimg.com/a.mp4", tmp_path / "a")
+    monkeypatch.setattr(saved_posts, "MAX_CLIP_BYTES", 49)
+    assert not saved_posts.download_clip("https://video.twimg.com/a.mp4", tmp_path / "a")
+
+
+@pytest.mark.parametrize("script,expected", [
+    ("import os, json; print(json.dumps(sorted(k for k in os.environ if 'KEY' in k)))", []),   # it gets no keys
+    ("print('null')", None),                                 # not a video
+    ("import os; os.kill(os.getpid(), 9)", None),            # the file crashed it
+    ("import time; time.sleep(9)", None),                    # too slow
+])
+def test_the_helper_gets_no_keys_and_a_bad_file_is_not_fatal(monkeypatch, tmp_path, script, expected):
+    (tmp_path / "clips.py").write_text(script)
+    monkeypatch.setattr(saved_posts, "__file__", str(tmp_path / "saved_posts.py"))
+    monkeypatch.setattr(saved_posts, "CLIP_TIMEOUT", 1.5)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "secret")
+    assert saved_posts.read_clip(tmp_path / "v.mp4", 12) == expected
+
+
+def test_missing_clip_packages_raise_so_the_post_is_tried_again(monkeypatch, tmp_path):
+    (tmp_path / "clips.py").write_text("import not_installed")
+    monkeypatch.setattr(saved_posts, "__file__", str(tmp_path / "saved_posts.py"))
+    with pytest.raises(RuntimeError, match="not_installed"):
+        saved_posts.read_clip(tmp_path / "v.mp4", 12)
 
 
 # ── the decision ─────────────────────────────────────────────────────────────
@@ -281,7 +376,7 @@ def vault(isolated_vault, monkeypatch):
 
 
 def _overlap():
-    return {"band": "overlap", "target_page": "p", "target_hash": saved_posts.capture_compare.page_hash("p"), "score": 1.0,
+    return {"band": "overlap", "target_page": "p", "target_hash": saved_posts.capture_compare.page_hash("p"), "match_score": 1.0,
             "claims": [{"claim": "Known claim.", "verdict": "same"}, {"claim": "Fresh claim.", "verdict": "new"}]}
 
 
@@ -325,6 +420,22 @@ def test_a_page_that_changed_since_the_judgment_is_compared_again(vault, monkeyp
     saved_posts.save_all([_result("append", report=stale)])
     assert (vault / "cs" / "p.md").read_text(encoding="utf-8") == PAGE
     assert saved_posts.read_ledger()["42"]["action"] == "hold"
+
+
+def test_two_posts_for_one_page_in_the_same_night_are_both_saved(vault, monkeypatch):
+    """Uses a real report, so the second comparison reads the field names that the first one wrote."""
+    compare = saved_posts.capture_compare
+    monkeypatch.setattr(compare, "_diff_claims", lambda claims, body: [{"claim": c, "verdict": "new", "page_quote": None} for c in claims])
+    results = []
+    for n in ("43", "42"):
+        r = {**_result("append"), "url": f"https://x.com/i/status/{n}"}
+        r["item"].update(url=r["url"], summary=[f"Claim {n}."])
+        r["item"]["conflict_report"] = compare.build_report(r["item"], pick=lambda _: ("p", 1.0))
+        results.append(r)
+    saved_posts.save_all(results)
+    assert [r["action"] for r in results] == ["append", "append"]
+    text = (vault / "cs" / "p.md").read_text(encoding="utf-8")
+    assert "Claim 42." in text and "Claim 43." in text
 
 
 # ── bad input ────────────────────────────────────────────────────────────────

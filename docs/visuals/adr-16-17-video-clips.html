@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ADR 16 and 17: read a video clip</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1c1917; --line: #78716c;
+    --old-fill: #f5f5f4; --old-stroke: #a8a29e;
+    --new-fill: #dbeafe; --new-stroke: #2563eb;
+    --bad-fill: #fee2e2; --bad-stroke: #dc2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1917; --fg: #f5f5f4; --line: #a8a29e;
+      --old-fill: #292524; --old-stroke: #78716c;
+      --new-fill: #1e3a5f; --new-stroke: #60a5fa;
+      --bad-fill: #4c1d1d; --bad-stroke: #f87171;
+    }
+  }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p { margin: 0 0 8px; }
+  svg { width: 100%; height: auto; display: block; }
+  text { fill: var(--fg); font-size: 12px; text-anchor: middle; dominant-baseline: middle; }
+  .lbl { font-size: 11px; fill: var(--line); }
+  .old { fill: var(--old-fill); stroke: var(--old-stroke); stroke-width: 1.5; }
+  .new { fill: var(--new-fill); stroke: var(--new-stroke); stroke-width: 1.5; }
+  .bad { fill: var(--bad-fill); stroke: var(--bad-stroke); stroke-width: 1.5; }
+  .e { stroke: var(--line); stroke-width: 1.5; fill: none; marker-end: url(#a); }
+  .eb { stroke: var(--bad-stroke); stroke-width: 1.5; fill: none; marker-end: url(#ab); }
+  .ab { fill: var(--bad-stroke); } .aa { fill: var(--line); }
+  .dot { font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Read a video clip through its speech and its frames</h1>
+<p>Read from the top. Grey exists today. Blue is new or changed. Red is the failure path.</p>
+<svg viewBox="0 0 800 808" role="img" aria-label="Flowchart of how the night job reads a video clip">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="aa" d="M0 0L10 5L0 10z"/></marker>
+<marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ab" d="M0 0L10 5L0 10z"/></marker>
+</defs>
+<rect class="old" x="280" y="10" width="240" height="44" rx="8"/>
+<text x="400.0" y="24.0">Load the post, its thread</text>
+<text x="400.0" y="40.0">and its photos</text>
+<path class="e" d="M400 54V74"/>
+<path class="new" d="M400 74.0L530.0 108L400 142.0L270.0 108z"/>
+<text x="400" y="100.0">Is there a video clip</text>
+<text x="400" y="116.0">up to 5 minutes?</text>
+<rect class="new" x="600" y="86" width="190" height="44" rx="8"/>
+<text x="695.0" y="100.0">Note a longer clip</text>
+<text x="695.0" y="116.0">as not watched</text>
+<path class="e" d="M530 108H600"/>
+<text class="lbl" x="565" y="99">no</text>
+<path class="e" d="M400 142V164"/>
+<text class="lbl" x="418" y="153">yes</text>
+<path class="new" d="M400 164.0L530.0 198L400 232.0L270.0 198z"/>
+<text x="400" y="190.0">Did the 720p file</text>
+<text x="400" y="206.0">download?</text>
+<rect class="bad" x="20" y="176" width="190" height="44" rx="8"/>
+<text x="115.0" y="190.0">Save nothing, and try</text>
+<text x="115.0" y="206.0">again the next night</text>
+<path class="eb" d="M270 198H210"/>
+<text class="lbl" x="240" y="189">no</text>
+<path class="e" d="M400 232V254"/>
+<text class="lbl" x="418" y="243">yes</text>
+<rect class="new" x="280" y="254" width="240" height="44" rx="8"/>
+<text x="400.0" y="268.0">Open the video in a process</text>
+<text x="400.0" y="284.0">that holds no keys</text>
+<path class="e" d="M400 298V318"/>
+<path class="new" d="M400 318.0L530.0 352L400 386.0L270.0 352z"/>
+<text x="400" y="344.0">Could it read the file</text>
+<text x="400" y="360.0">in 5 minutes?</text>
+<rect class="bad" x="20" y="330" width="190" height="44" rx="8"/>
+<text x="115.0" y="344.0">Note the clip</text>
+<text x="115.0" y="360.0">as not watched</text>
+<path class="eb" d="M270 352H210"/>
+<text class="lbl" x="240" y="343">no</text>
+<path class="e" d="M400 386V408"/>
+<text class="lbl" x="418" y="397">yes</text>
+<rect class="new" x="280" y="408" width="240" height="44" rx="8"/>
+<text x="400.0" y="422.0">Write down the speech,</text>
+<text x="400.0" y="438.0">if there is any</text>
+<path class="e" d="M400 452V472"/>
+<rect class="new" x="280" y="472" width="240" height="44" rx="8"/>
+<text x="400.0" y="486.0">Pick up to 12 frames</text>
+<text x="400.0" y="502.0">that differ most</text>
+<path class="e" d="M400 516V536"/>
+<rect class="old" x="280" y="536" width="240" height="44" rx="8"/>
+<text x="400.0" y="550.0">Write 1 to 10 points from text,</text>
+<text x="400.0" y="566.0">photos, speech and frames</text>
+<path class="e" d="M115 374V558H280"/>
+<path class="e" d="M695 130V558H520"/>
+<path class="e" d="M400 580V600"/>
+<path class="old" d="M400 600.0L530.0 634L400 668.0L270.0 634z"/>
+<text x="400" y="626.0">Is there a</text>
+<text x="400" y="642.0">useful point?</text>
+<rect class="old" x="600" y="612" width="190" height="44" rx="8"/>
+<text x="695.0" y="626.0">Skip the post and</text>
+<text x="695.0" y="642.0">record why</text>
+<path class="e" d="M530 634H600"/>
+<text class="lbl" x="565" y="625">no</text>
+<path class="e" d="M400 668V690"/>
+<text class="lbl" x="418" y="679">yes</text>
+<rect class="old" x="280" y="690" width="240" height="44" rx="8"/>
+<text x="400.0" y="704.0">Check the facts, then save</text>
+<text x="400.0" y="720.0">each point with its label</text>
+<path class="e" d="M400 734V754"/>
+<rect class="new" x="280" y="754" width="240" height="44" rx="8"/>
+<text x="400.0" y="768.0">Keep the transcript</text>
+<text x="400.0" y="784.0">in the source record</text>
+</svg>
+<p><span style="color:var(--old-stroke)">■</span> exists today &nbsp; <span style="color:var(--new-stroke)">■</span> new or changed &nbsp; <span style="color:var(--bad-stroke)">■</span> failure path</p>
+<p>A post with no clip goes directly to the points. A network error is tried again. A broken file is only noted, because it would fail each night.</p>
+</main>
+</body>
+</html>
