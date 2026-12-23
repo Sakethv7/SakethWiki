@@ -4,7 +4,7 @@ name: Nightly bookmarks
 
 on:
   schedule:
-    - cron: "17 8 * * *"   # 08:17 UTC, 3:17 am in New York in winter
+    - cron: "37 3 * * *"   # 03:37 UTC, 10:37 pm in New York in winter. GitHub is often hours late (ADR 20)
   workflow_dispatch:
 
 permissions:

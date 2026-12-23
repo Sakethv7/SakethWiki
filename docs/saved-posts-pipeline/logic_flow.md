@@ -185,14 +185,56 @@ Grey exists today, blue is new or changed, and red is the failure path. A networ
 
 Clips are read one at a time, because the speech step uses all processor cores.
 
-## 9. Failures
+## 9. A late start
+
+On hold since 2026-12-23. ADR 20 moves the timer to 10:37 pm first, so the times below are the old ones.
+
+### Visual Level
+
+```mermaid
+flowchart TD
+    A[Finish the hourly work] --> B[Find the last 08:17 UTC]
+    B --> C{Does GitHub list a run since then?}
+    C -- yes --> D[Stop]
+    C -- no --> E[Start the job]
+    E --> F{Did it start?}
+    F -- yes --> D
+    F -- no --> G[Log it and try again in 1 hour]
+    C -- no answer --> G
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class A old;
+    class B,C,D,E,F new;
+    class G bad;
+```
+
+Grey exists today, blue is new, and red is the failure path. The Mac keeps no record of its own, because the run list of GitHub is the record.
+
+On the Mac, at the end of each hourly check:
+
+1. Find the slot: today at 08:17 UTC, or yesterday if that time has not come yet.
+2. Ask GitHub for one run of the workflow since the slot, in any state.
+3. If there is one, stop. If there is none, send the start request.
+4. If step 2 or 3 fails, print the error type to the log. The next hour tries again.
+
+On GitHub, before any call to X or a model:
+
+1. If the timer did not start this run, go on.
+2. Read the time in `from-cloud.enc`. If it is after the slot, print `{"already_ran": true}` and stop without an error.
+
+**Example.** At 3:16 am the slot is still 3:17 am of yesterday, and a run exists, so nothing happens. At 4:16 am no run exists since 3:17 am, so the Mac starts one. It takes about 2 minutes. At 5:16 am the Mac adds the results. At 10 am the timer of GitHub fires, finds the results and stops.
+
+**Two starts at the same moment.** The workflow runs one job at a time. If the start of the Mac is first, the timer finds its results and stops. If the timer is first, the Mac normally finds that run. A gap of a few seconds stays, and then the job runs twice. That is safe, because the second run skips the posts of the first one.
+
+## 10. Failures
 
 | Failure | What happens | What you see |
 |---|---|---|
 | X refuses the token | X is skipped. Other steps run. | "Sign in to X again" (`--x-login`) |
 | X credit is used up (402) | X is skipped. Other steps run. | "Add X credit" |
 | Decryption fails | The run stops and changes nothing | "Last run: 2 days ago" |
-| GitHub skips a scheduled run | The next night reads both days | Nothing |
+| GitHub is late, or skips a scheduled run | The next run reads both days | Nothing. A notification after 3 days without results |
 | Post was deleted or is private | Marked `failed` after 3 nights | Listed in the report |
 | Model call fails | The client retries, then the post waits for tomorrow | Nothing, unless it fails 3 times |
 | An image does not load | The other images and the text are used. If none loads, the post waits for the next run | `failed` in the run output |

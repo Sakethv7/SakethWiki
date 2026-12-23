@@ -21,10 +21,12 @@ flowchart TD
     O --> P[E14: read the whole post, and say how sure a summary is]
     P --> Q[E15: whole posts are read, and summaries name what is unproven]
     Q --> R[E16: speech and frames recover the content of a clip]
+    R --> S[E19: clips are read on GitHub too, and fast]
+    F -- first scheduled night --> T[E18: the GitHub timer is hours late, so start it in the evening]
     classDef old fill:#e5e7eb,stroke:#6b7280,color:#000;
     classDef now fill:#bfdbfe,stroke:#1d4ed8,color:#000;
     class A,J old;
-    class C,F,G,H,I,K,L,M,N,O,P,Q,R now;
+    class C,F,G,H,I,K,L,M,N,O,P,Q,R,S,T now;
 ```
 
 Grey is a replaced belief, blue is current, and the uncolored E3 step is narrowed. The direction moved from "ask the user questions" to "bring the user something new".
@@ -224,8 +226,31 @@ Grey is a replaced belief, blue is current, and the uncolored E3 step is narrowe
 | Status | current |
 | ADR | `docs/saved-posts-pipeline/adr.md` ADR 16, ADR 17 |
 
+### E18 (2026-12-23): The timer of GitHub is too late to give results by the morning
+
+| Line | |
+|---|---|
+| Came from | E4, and the first scheduled night. No run existed 4 hours 20 minutes after the planned time. |
+| Evidence | Measured on the weekly job of another repo of the owner: 37 runs in 37 weeks, none skipped. The delay was 0.4 to 15 hours, with a median of 2.1 hours. In the last 8 weeks the median was 6.6 hours. The GitHub docs say that such jobs can be late or dropped. |
+| Against | From April to August most delays were under 2 hours, so the delay can become short again. |
+| Limit | That GitHub was only late on this night is inferred. The cause is not visible to us. The other job runs once a week at another hour. |
+| Status | current |
+| ADR | `docs/saved-posts-pipeline/adr.md` ADR 20. ADR 18 and ADR 19 are on hold |
+
+### E19 (2026-12-23): Clips are read on GitHub, and speed is not a problem
+
+| Line | |
+|---|---|
+| Came from | E17, which left the speed on GitHub and the fact check of clip points open |
+| Evidence | Measured in one real run that I started by hand: 7 new posts in 73 seconds, with 5 clips of 655 seconds in total and no error. One clip gave a new page. Its 4 claims went through the fact check: 3 unverified and 1 opinion. |
+| Against | A post with a clip of 530 seconds was skipped after only its text was read, because the limit is 5 minutes. The value of that clip is not known. |
+| Limit | One run. No clip point has been confirmed by an official source yet. |
+| Status | current |
+| ADR | `docs/saved-posts-pipeline/adr.md` ADR 16, ADR 17 |
+
 ## Open
 
 1. Does a brief built from recent saves get opened more than the old topic of the day?
 2. How often does Undo get used in the first month?
 3. Is a saved post a better signal of value than a general clip?
+4. Do results arrive by the morning with the start at 10:37 pm? Check after 2 weeks. If not, build ADR 18.

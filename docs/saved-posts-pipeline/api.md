@@ -245,6 +245,46 @@ def clip_material(posts: list[dict]) -> tuple[str, list[dict], int]: ...   # (te
 
 `clip_seconds` in the ledger keeps its meaning: the seconds that were not watched. A new field `clip_watched` holds the seconds that were read. The item field `clip_transcript` holds the text that goes into the source record. The helper prints `null` for a file that it cannot read.
 
+### Late start
+
+On hold since 2026-12-23, with ADR 18 and ADR 19. None of these functions exist.
+
+#### Visual Level
+
+```mermaid
+flowchart TD
+    A[Hourly check calls start_if_missed] --> B[Read the run list]
+    B --> C{Is the list empty?}
+    C -- no --> D[Return False]
+    C -- yes --> E[Send the start request]
+    E --> F[Return True]
+    B -- gh fails --> G[Log the error type]
+    E -- gh fails --> G
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class A old;
+    class B,C,D,E,F new;
+    class G bad;
+```
+
+Grey exists today, blue is new, and red is the failure path. All calls go through `gh`, as they do today.
+
+```python
+# nightly.py, on hold with ADR 18 and ADR 19
+START_UTC = time(3, 37)   # the same time as the cron line in nightly.yml
+def last_slot(now: datetime) -> datetime: ...        # the last START_UTC at or before now
+def start_if_missed(now: datetime) -> bool: ...      # True if it started the job. Raises RuntimeError if gh fails
+def already_ran(earlier: dict | None, now: datetime) -> bool: ...   # True if the timer started this run and results exist since the slot
+```
+
+```
+gh run list --workflow nightly.yml --created ">=<slot>" --limit 1 --json databaseId
+gh workflow run nightly.yml --ref main
+```
+
+`--apply` catches the error of `start_if_missed`, prints its type and still exits with 0. If it starts the job, it adds `started the night job` to its log line. `--cloud` prints `{"already_ran": true}` and exits with 0 when it stops early.
+
 ## Invariants
 
 1. A post id appears once in the ledger.
@@ -257,7 +297,7 @@ def clip_material(posts: list[dict]) -> tuple[str, list[dict], int]: ...   # (te
 8. Each cloud file has one writer.
 9. Text from the wiki never goes to the search service.
 10. The wiki never corrects a page without a checked quote from a primary source.
-11. One night never uses more than 30 searches.
+11. One night never uses more than 30 searches. A second run in the same night, for example by hand, has its own limit.
 12. A post is never saved with part of its facts unchecked because of the limit.
 13. The process that opens a video gets no keys.
 14. The public log never holds a transcript or a frame.
