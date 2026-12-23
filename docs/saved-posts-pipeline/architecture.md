@@ -65,8 +65,10 @@ This is one step above a script on the Mac. The step is needed because the job m
 | 2. Apply on the Mac | Ledger, auto-save, Undo, Dashboard list | Built as commands. Dashboard not started |
 | 3a. Night job | Workflow, encryption, hourly apply on the Mac | Live since 2026-12-22 |
 | 3b. Fact check | Checks the post and the wiki against primary sources (ADR 11) | Live since 2026-12-22 |
-| 3c. Whole post | Threads, all points, photos, clip notes and honest summaries (ADR 12 to 15) | Merged 2026-12-22. First night run pending |
-| 3d. Video clips | Speech and frames of clips up to 5 minutes (ADR 16, ADR 17) | Built 2026-12-22, live when merged |
+| 3c. Whole post | Threads, all points, photos, clip notes and honest summaries (ADR 12 to 15) | Live since 2026-12-23 |
+| 3d. Video clips | Speech and frames of clips up to 5 minutes (ADR 16, ADR 17) | Live since 2026-12-23 |
+| 3d-2. Late start | The timer moves to 10:37 pm (ADR 20) | Live when merged |
+| 3d-3. Start from the Mac | The Mac starts the job when GitHub is late (ADR 18, ADR 19) | On hold |
 | 3e. Topic of the day | Blogs, news and brief | Not started |
 | 4. Adaptive topics | Score and taps | Not started |
 | 5. Phone | Its own design | Not started |
@@ -159,6 +161,41 @@ The tier stays the same: a set of single-process scripts, plus one short helper 
 | `requirements-clips.txt` (new) | Exact versions of the speech and video packages. |
 | `nightly.yml` | Installs these packages. The time limit is 45 minutes. |
 
+## Late night job
+
+On hold since 2026-12-23. ADR 20 moves the timer first.
+
+### Visual Level
+
+```mermaid
+flowchart TD
+    A[GitHub timer, often hours late] --> C{Are the results of tonight stored?}
+    B[Mac, each hour while awake] --> D{Did a run start since 3:17 am?}
+    C -- yes --> E[Stop]
+    C -- no --> F[Judge the new bookmarks]
+    D -- yes --> G[Do nothing]
+    D -- no --> H[Ask GitHub to start the job]
+    H -- accepted --> F
+    H -- refused --> I[Try again in 1 hour]
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class A,B,F old;
+    class C,D,E,G,H new;
+    class I bad;
+```
+
+Grey exists today, blue is new, and red is the failure path. Two starters exist, and each one checks that the other did not do the work.
+
+**Tier.** It does not change: a single-process tool plus one scheduled cloud job. No new service, file, key or package is needed.
+
+| File | Change |
+|---|---|
+| `nightly.py` | The hourly job asks for runs since the slot, and starts one if there is none. The cloud job stops if the timer is late and the night is done. |
+| `test_nightly.py` | One test for each path, and one that compares the start time with `nightly.yml`. |
+
+The Mac and GitHub still never talk to each other directly. The Mac sends one request to the public API of GitHub through `gh`.
+
 ## How the wiki evolves
 
 An overlap does not only add text at the end of a page. `_evolve_page` also rewrites the "Current understanding" block from the old block and the new claims, and it raises the page version.
@@ -221,7 +258,8 @@ A post that you saved yourself is probably a better signal than a general clip, 
 15. **Pages with no source.** 169 of 250 sections have no link. Should a later job check old pages, or only pages that a new post touches? The plan is the second.
 16. **Repeated work.** A post that waits for searches is read again the next night. That costs a few model calls. Is it worth storing the points?
 17. **Unstable page choice.** The post about sub-agents went to another page when I judged it again. This is the weak page picker of question 12.
-18. **Speed on GitHub.** The speech step is measured only on the Mac. If 15 clips of 5 minutes arrive in one night, is 45 minutes enough? The first run must measure it.
+18. **Speed on GitHub.** The speech step is measured only on the Mac. If 15 clips of 5 minutes arrive in one night, is 45 minutes enough? Partly answered on 2026-12-23: the whole job took 73 seconds for 7 posts, with 5 clips of 655 seconds in total. At that speed, 15 clips of 5 minutes need about 9 minutes. That is an estimate.
+19. **A sleeping Mac.** ADR 18 does not help if the Mac sleeps all night. If that happens often, should the schedule also move to the evening?
 7. **Feed list.** Which company blogs do you want? A start: Anthropic, OpenAI, Netflix, Uber, Databricks. Each feed address must be checked.
 8. **LinkedIn export contents.** Deferred with ADR 3.
 9. **Images.** A post can hold its content in images. Built, see ADR 8 and ADR 15. Video clips: see ADR 16.

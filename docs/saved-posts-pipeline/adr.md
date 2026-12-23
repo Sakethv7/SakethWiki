@@ -705,7 +705,7 @@ Grey exists today, blue is new or changed, and red is the failure path. If a pos
 
 ## ADR 16: Read a video clip through its speech and its frames
 
-Status: approved and built on 2026-12-22. The first night run on GitHub is pending. It replaces the choice for clips in ADR 15.
+Status: approved and built on 2026-12-22. It first read clips on GitHub on 2026-12-23. It replaces the choice for clips in ADR 15.
 
 ### Visual Level
 
@@ -771,7 +771,7 @@ The numbers that it read from one demo were all correct: 4 of 4. For the "says a
 
 ## ADR 17: Open video files in a separate process that has no keys
 
-Status: approved and built on 2026-12-22. The first night run on GitHub is pending.
+Status: approved and built on 2026-12-22. It first ran on GitHub on 2026-12-23.
 
 ### Visual Level
 
@@ -808,3 +808,134 @@ Grey exists today, blue is new or changed, and red is the failure path. The proc
 **Consequences.** The hourly job on your Mac does not need the new packages. Only `--save` and `--dry-run` on the Mac need them. Without them, a post with a clip fails and is tried again. It is never judged without its clip because a package is missing.
 
 **Given up.** This is not a full wall. Both processes run as the same user, so a strong attack could still reach the first one. Option (c) is safer, but the clips must then pass between two jobs in a public repository, encrypted. More packages also mean more code to trust.
+
+## ADR 18: The Mac starts the night job when GitHub is late
+
+Status: on hold since 2026-12-23. No code is written. ADR 20 comes first. If you build this later, use the start time of ADR 20 in place of 3:17 am.
+
+### Visual Level
+
+Explainer for ADR 18 and ADR 19: [adr-18-19-late-night-job.html](../visuals/adr-18-19-late-night-job.html)
+
+```mermaid
+flowchart TD
+    A[Mac does its hourly check] --> B[Add waiting results and send the wiki copy]
+    B --> C{Did a run start since 3:17 am?}
+    C -- yes --> D[Do nothing more]
+    C -- no --> E[Ask GitHub to start the job]
+    E --> F{Did GitHub accept?}
+    F -- yes --> G[Add the results at the next hourly check]
+    F -- no --> H[Write it in the log and try again in 1 hour]
+    C -- no answer --> H
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class A,B,G old;
+    class C,D,E,F new;
+    class H bad;
+```
+
+Grey exists today, blue is new, and red is the failure path. The Mac already checks each hour, so it only gets one more question to ask.
+
+**Context.** GitHub does not promise a start time for a scheduled job. Its docs say that a job can be late, or dropped, when GitHub is busy. On 2026-12-23 the job was more than 4 hours late when I looked.
+
+**Terms.** A **schedule** is the time in the workflow file: 08:17 UTC, which is 3:17 am in New York in winter and 4:17 am in summer. A **dispatch** is a request to start the job now. The "Run workflow" button on GitHub sends one. A **slot** is the last 08:17 UTC that has passed.
+
+**Evidence.** Your weekly job in another repo has 37 scheduled runs. GitHub skipped none of 37 weeks. The delay was 0.4 to 15 hours, with a median of 2.1 hours. In the last 8 weeks it was 4.5 to 15 hours, with a median of 6.6 hours. I also ran the query for "runs since the slot" in the same environment as the hourly job. It found the run of today, and nothing for a future time.
+
+**Options.**
+
+| | Option | Problem |
+|---|---|---|
+| a | Set the schedule earlier, for example 6:17 pm | One line of change, and it also helps with the Mac asleep. But the delay moves between 0.4 and 15 hours. On a fast day, bookmarks of the evening wait one more day. |
+| b | Add more times to the schedule | GitHub can be late for each of them. |
+| c | Let the Mac start the job if no run exists since the slot | It works only while the Mac is awake. |
+| d | Use a timer service from another company | One more account that holds a GitHub key. |
+
+**Choice.** (c), and the schedule of GitHub stays. The Mac covers a late timer. The timer covers a sleeping Mac.
+
+**Rules.**
+
+1. The Mac asks GitHub for any run since the slot. A run that waits, runs, failed or was started by hand counts too. So a job that crashes does not start again each hour.
+2. The start comes after the Mac sends the wiki copy. So the job always reads the newest wiki.
+3. A failed start never stops the hourly work. It goes to the log. The notice after 3 days without results stays.
+
+**Consequences.** With the Mac awake at night, results arrive about 1 to 2 hours after 3:17 am. If the Mac wakes at 8 am, it starts the job at once and adds the results about 1 hour later. The Mac uses the `gh` sign-in that it already uses for the encrypted files. That sign-in may start workflows, because I started one with it today.
+
+**Given up.** If the Mac sleeps all night, results still come late. The start time is now in two files, the workflow and `nightly.py`. A test compares them. `gh` has two accounts on this Mac, and the start fails if the other one is active. The exchange of files would fail then too.
+
+## ADR 19: A late timer stops if the night is already done
+
+Status: on hold since 2026-12-23, together with ADR 18. No code is written.
+
+### Visual Level
+
+Explainer for ADR 18 and ADR 19: [adr-18-19-late-night-job.html](../visuals/adr-18-19-late-night-job.html)
+
+```mermaid
+flowchart TD
+    A[Job starts on GitHub] --> B{Did the timer start it?}
+    B -- no --> E[Read and judge the new bookmarks]
+    B -- yes --> C{Are there results since the last 3:17 am?}
+    C -- yes --> D[Stop and spend nothing]
+    C -- no --> E
+    E --> F{Did the job finish?}
+    F -- yes --> G[Store the encrypted results]
+    F -- no --> H[GitHub sends an email and a later run tries again]
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class A,E,F,G old;
+    class B,C,D new;
+    class H bad;
+```
+
+Grey exists today, blue is new, and red is the failure path. A start by hand or by the Mac always does the work.
+
+**Context.** After ADR 18, the Mac starts the job first on most nights. The timer of GitHub still fires hours later. Each run has its own limit of 30 searches, which cost up to $0.48. So two runs could spend $0.96 in one night and break the rule "one night never uses more than 30 searches".
+
+**Options.** (a) Accept two runs. (b) Remove the schedule. (c) The job stops if the timer started it and results exist since the slot.
+
+**Choice.** (c). `from-cloud.enc` already holds the time of the last results. GitHub tells the job what started it, in the variable `GITHUB_EVENT_NAME`. So the workflow file does not change.
+
+**Consequences.** If the first run crashed, no results exist, so the late timer tries again. That second try is useful.
+
+**Given up.** A late timer no longer collects the bookmarks of that morning. They wait for the next night. If a run crashes after its searches, the second try can still pass 30 searches. A start by hand can also pass it, because you asked for it. If X refused the first run, the timer does not try again that day, because an error also counts as a result.
+
+## ADR 20: Start the night job at 10:37 pm
+
+Status: approved by the owner on 2026-12-23.
+
+### Visual Level
+
+```mermaid
+flowchart TD
+    A[Timer is set for 10:37 pm] --> B{Does GitHub start it?}
+    B -- yes, often hours late --> C[Judge the new bookmarks]
+    B -- no, dropped --> D[Bookmarks wait for the next night]
+    C --> E[Store the encrypted results on GitHub]
+    E --> F{Is the Mac awake?}
+    F -- yes --> G[Add the results within 1 hour]
+    F -- no --> H[Results wait until the Mac wakes]
+    H --> G
+    classDef old fill:#e7e5e4,stroke:#78716c,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef bad fill:#fecaca,stroke:#dc2626,color:#000;
+    class B,C,E,F,G,H old;
+    class A new;
+    class D bad;
+```
+
+Grey exists today, blue is changed, and red is the failure path. Only the start time changes.
+
+Level 3 is skipped. This chart already shows all steps of today and each failure path.
+
+**Context.** The timer was set for 3:17 am. GitHub is often hours late (see the evidence in ADR 18), so results could come after the morning.
+
+**Options.** (a) About 6 pm. (b) 10:37 pm. (c) Let the Mac start the job (ADR 18).
+
+**Choice.** (b), which is 03:37 UTC. In summer it is 11:37 pm. The recent median delay of 6.6 hours gives a start at about 5 am. The job also sees the bookmarks of the evening. The minute 37 avoids the start of the hour, when GitHub is busy.
+
+**Consequences.** The Mac can stay off at night. No Python code changes.
+
+**Given up.** The delay itself does not change. The recent range of 4.5 to 15 hours gives a start between about 3 am and 1:30 pm, so some results still miss the morning. The other job of the owner is set for 8 am Eastern in winter and is late too, so nothing shows that 3 am is a worse hour. Option (a) gives more time for a delay, but it misses the evening. If results are often late after 2 weeks, build ADR 18.
