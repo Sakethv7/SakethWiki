@@ -103,3 +103,82 @@ all their inputs as arguments, so tests can pass fixed dates and pages.
   `GET /revision/today?summary=1`, post the notification, and store today.
 - `userNotificationCenter(_:didReceive:)` shows the window and loads
   `dashboardURL` with `#revise`.
+
+# Part 2: Slack reminder
+
+Status: built on 2026-12-24. The timer was installed and Slack accepted the first message on 2026-12-24.
+
+## Visual Level
+
+```mermaid
+flowchart TD
+    A[Read the settings from .env] --> B[Read the pages and the rating log]
+    B --> C[Build the message text]
+    C --> D{Is this a dry run?}
+    D -- yes --> E[Print the text]
+    D -- no --> F[Post the text to Slack]
+    F --> G{Did Slack accept it?}
+    G -- yes --> H[Write the state file]
+    G -- no --> I[Log the status code only]
+    classDef old fill:#e5e7eb,stroke:#6b7280,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef fail fill:#fecaca,stroke:#b91c1c,color:#000;
+    class A,B old;
+    class C,D,E,F,H new;
+    class G,I fail;
+```
+
+The script has one input side and one output side. Grey exists today, blue is new, and red is the failure path.
+
+## Command line
+
+```
+backend/venv/bin/python backend/reminder.py --send | --dry-run | --setup | --remove
+```
+
+Exit code 0 means sent, already sent, or not yet time. Exit code 1 means a failure.
+
+## Functions
+
+```python
+# backend/revision.py
+def question_of_the_day(day: date, slug: str, questions: list[dict]) -> dict: ...
+
+# backend/reminder.py
+def build_message(day: date, topic: Optional[dict], items: list[dict]) -> str: ...
+def should_send(now: datetime, state: dict) -> bool: ...
+def post(url: str, text: str) -> str: ...          # "sent" | "retry" | "refused"
+```
+
+`build_message` and `should_send` take all inputs as arguments, so tests use fixed dates.
+
+## Slack request
+
+`POST $SLACK_WEBHOOK_URL` with a JSON body. Timeout: 10 seconds.
+
+```json
+{ "text": "*Topic of the day: KV Cache* (not read in 74 days)\n\n1. _KV Cache_: Why does the KV-cache make decoding memory-bound?\n\nAnswers are in the Revise tab." }
+```
+
+Slack answers `200` with the body `ok`. In page text, replace `&`, `<` and `>` with `&amp;`, `&lt;` and `&gt;`. This also stops a page title from making a mention or a link.
+
+## State file
+
+`_wiki/meta/slack-reminder.json`
+
+```json
+{ "sent": "2026-12-24", "warned": null }
+```
+
+## Settings
+
+| Name | Meaning |
+|---|---|
+| `SLACK_WEBHOOK_URL` | The secret webhook address. Empty means the reminder is off. |
+
+## Invariants
+
+- At most one successful send per local day. A lost reply is the one exception.
+- The webhook address never appears in a log, an error message or the state file. HTTP library errors can contain the address, so the script does not print them.
+- Answers and page text are never sent.
+- The script writes no vault page. It writes the state file and, through `questions_for`, the question bank.

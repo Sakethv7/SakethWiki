@@ -158,3 +158,92 @@ would cost about $0.10 once. Questions are reused until the page changes.
   else used them.
 - Pre-existing dead code noticed, not touched: `FocusHomeCard` and
   `FOCUS_PRIMARY_TABS` / `FOCUS_SECONDARY_TABS` in `App.jsx` are unused.
+
+# Part 2: Slack reminder
+
+Status: built on 2026-12-24. The timer was installed and Slack accepted the first message on 2026-12-24.
+
+## Visual Level
+
+```mermaid
+flowchart TD
+    A[Start the script every 15 minutes] --> B{Is it after 8:30 and nothing sent today?}
+    B -- no --> Z[Stop]
+    B -- yes --> C[Pick today's topic and pages]
+    C --> D[Read or write one question for each page]
+    D --> E{Is there at least 1 question?}
+    E -- no --> R[Warn on the Mac and try again later]
+    E -- yes --> F[Post the message to Slack]
+    F --> G{Did Slack accept it?}
+    G -- no --> R
+    G -- yes --> H[Record that today is sent]
+    classDef old fill:#e5e7eb,stroke:#6b7280,color:#000;
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef fail fill:#fecaca,stroke:#b91c1c,color:#000;
+    class C,D old;
+    class A,B,F,G,H,Z new;
+    class E,R fail;
+```
+
+A small script on your Mac sends the day's questions to Slack, and the app does not need to run. Grey steps exist today, blue steps are new, and red steps handle failure.
+
+## Plain summary
+
+| | Before | Change | Fixes |
+|---|---|---|---|
+| Where the reminder shows | On the Mac only. | A Slack message, so your phone shows it. | You can recall away from the Mac. |
+| What must run | The SakethWiki app. On 2026-12-24 I found no app process. | A scheduled script that starts by itself. | A closed app no longer stops the reminder. |
+| What it says | Topic title and a count. | Topic, the reason for it, and up to 5 questions. No answers. | You can start to recall before you open anything. |
+
+This part replaces the line "Notifications on phone or email" under "Out of scope" above.
+
+## Terms
+
+- **Incoming webhook.** A private web address that Slack gives you. A program sends text to it, and Slack posts the text in one channel. Anyone who has the address can post there, so it is a secret.
+- **launchd.** The part of macOS that starts programs on a schedule. Your night job already uses it.
+- **State file.** A small file that records the last day a message was sent. It prevents a second message.
+
+## Complexity tier
+
+**Single script with a system timer.** There is no server, queue or database. The script reuses the functions in `revision.py`. A larger design, such as a hosted bot that takes ratings from the phone, is not justified before you know that you read the message.
+
+## Components
+
+| Component | File | Change |
+|---|---|---|
+| Reminder script | `backend/reminder.py` (new) | Builds the message, sends it, keeps the state file, installs its own timer. |
+| Revision logic | `backend/revision.py` | One small function that picks the question of the day, so the app and the script agree. |
+| Timer | `~/Library/LaunchAgents/com.saketh.sakethwiki.reminder.plist` (new) | Starts the script every 15 minutes. |
+| Secret | `.env`, `.env.example` | `SLACK_WEBHOOK_URL`. You add the value yourself. |
+| State | `_wiki/meta/slack-reminder.json` (new) | The last sent day and the last warned day. |
+
+The API, the frontend and the Mac app do not change.
+
+## What leaves your Mac
+
+Page titles and question text go to Slack. Slack stores them. Some questions can come from work notes or private notes, and this design does not filter them. Answers and page text are not sent. The LLM calls are the same as the app makes today.
+
+## Limits
+
+- A sleeping or shut-down Mac sends nothing. The message goes out after it wakes.
+- You read on the phone, but you rate on the Mac. Without a rating, the spacing does not learn.
+- If new pages arrive during the day, the app can show a set that differs from the message.
+
+## Open questions
+
+1. **E2 in `docs/evolution.md` speaks against this.** It says that the wiki must bring new information before reminders are useful. The night job now adds pages, so the reminder may work better than before. This is a guess.
+2. **The Mac notification.** If the app runs, you get the Slack message and the Mac notification. I propose to keep both for the trial.
+3. **The send time.** I propose 8:30, the same as today. Which time do you want?
+4. **Private pages.** Do you want to keep some folders out of Slack?
+5. **The frozen set.** A frozen daily set would stop the difference between message and app. I propose to leave it out of the first version.
+
+## How we judge it
+
+Count the days with a rating or a page read in the first 14 days with a message. If the count is less than 4, change the content or remove the reminder. The limit of 4 is a guess, taken from ADR 5 of the saved-posts design.
+
+## Build notes (2026-12-24)
+
+- **Answered:** send at 8:30, keep the Mac notification, filter no folders.
+- **Gemini gave HTTP 402 in the first dry run.** The account had no prepaid credit, so all 5 questions failed. A second dry run used `claude-haiku-5-5` for that run only and made all 5 questions.
+- **First send:** the launchd timer ran and Slack accepted the message at 12:35.
+- **Not tested:** the phone push and a scheduled send on a later day.

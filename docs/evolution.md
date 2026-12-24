@@ -287,3 +287,47 @@ Grey is a replaced belief, blue is current, and the uncolored E3 step is narrowe
 2. How often does Undo get used in the first month?
 3. Is a saved post a better signal of value than a general clip?
 4. Do results arrive by the morning with the start at 10:37 pm? Check after 2 weeks. If not, build ADR 18.
+
+### E23 (2026-12-24): A Slack message with the day's questions may bring recall back
+
+| Line | |
+|---|---|
+| Came from | E1, and the owner's request for a reminder on Slack or iMessage |
+| Evidence | Measured: no SakethWiki app process on 2026-12-24, so the 8:30 timer could not run then. No `revision-log.jsonl` exists. That a phone message changes behavior is a guess. |
+| Against | E2: the wiki must bring new information before reminders are useful. |
+| Limit | Not built. One check of the app process, not a history. |
+| Status | current |
+| ADR | `docs/daily-revision/adr.md` ADR 7 to ADR 9 |
+
+### E24 (2026-12-24): The reminder script works, but the default question model has no credit
+
+| Line | |
+|---|---|
+| Came from | E23, and the first dry run of `backend/reminder.py` |
+| Evidence | Measured: with `gemini-2.5-flash`, 5 of 5 question calls failed, and one checked call gave HTTP 402 "prepayment credits are depleted". With `claude-haiku-5-5`, 5 of 5 questions were made. |
+| Against | none found |
+| Limit | One day. No message was sent to Slack. Other tasks that use Gemini were not tested, so their failure is inferred. |
+| Status | narrowed by E25 |
+| ADR | `docs/daily-revision/adr.md` ADR 7 to ADR 9 |
+
+### E25 (2026-12-24): Gemini makes questions again after a credit purchase
+
+| Line | |
+|---|---|
+| Came from | E24. The owner added prepaid credit. |
+| Evidence | Measured: one call with `gemini-2.5-flash` made 3 questions for one page. |
+| Against | none found |
+| Limit | One call. The 5 saved questions of 2026-12-24 came from `claude-haiku-5-5`. |
+| Status | current |
+| ADR | none |
+
+### E26 (2026-12-24): The first Slack message was sent
+
+| Line | |
+|---|---|
+| Came from | E23 and E25 |
+| Evidence | Measured: the launchd timer ran `reminder.py --send`, and the log and state file record a send at 12:35. |
+| Against | none found |
+| Limit | One send. The phone push is not confirmed. Nothing shows yet that the message brings recall back. |
+| Status | current |
+| ADR | `docs/daily-revision/adr.md` ADR 7 and ADR 8 |

@@ -127,3 +127,65 @@ It never notifies with empty content.
    `REVISION_QUESTIONS` → added).
 5. Old `interview_context` telemetry rows stay in the log. `_recall_stats`
    still counts them for past windows.
+
+# Part 2: Slack reminder
+
+Status: built on 2026-12-24. The timer was installed and Slack accepted the first message on 2026-12-24.
+
+## Visual Level
+
+```mermaid
+flowchart TD
+    A[Start the script] --> B{Is it after 8:30 and nothing sent today?}
+    B -- no --> Z[Stop]
+    B -- yes --> C{Is the webhook address set?}
+    C -- no --> W[Warn on the Mac once a day]
+    C -- yes --> D[Pick pages and get questions]
+    D --> E{Is there a question?}
+    E -- no --> W
+    E -- yes --> F[Post to Slack]
+    F --> G{What did Slack answer?}
+    G -- accepted --> H[Record today as sent]
+    G -- busy or no network --> T[Try again at the next start]
+    G -- refused --> W
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef fail fill:#fecaca,stroke:#b91c1c,color:#000;
+    class A,B,D,F,H,Z new;
+    class C,E,G,T,W fail;
+```
+
+Each run either sends the one message of the day or leaves the day open. Blue is new and red handles failure.
+
+## 8. One run of `reminder.py --send`
+
+1. Load `.env`.
+2. Read the state file. A missing or damaged file means "nothing sent".
+3. Stop if the local time is before 8:30, or if `sent` is today.
+4. Stop with a warning if `SLACK_WEBHOOK_URL` is empty.
+5. Load the pages and the rating log. Call `pick_daily_set` and `topic_of_the_day`.
+6. For each picked page, call `questions_for`. This call waits for the LLM if the page has no saved question. A page that fails is left out.
+7. If no page has a question, warn and stop. The day stays open.
+8. Build the message and post it.
+9. On success, write `sent = today`.
+
+The script does not call `today_view`. That function starts a background thread, and the thread stops when a short script ends.
+
+## 9. Failures
+
+| Event | Result |
+|---|---|
+| No network, timeout, HTTP 429 or 5xx | The day stays open. The next start tries again. |
+| The webhook address is not valid | The same result as the row below. |
+| Other HTTP 4xx | A Mac notification once a day. The day stays open. |
+| LLM fails for some pages | The message has fewer questions. |
+| LLM fails for all pages | A Mac notification once a day. The next start tries again. |
+| Vault folder not found | No pages, so the same result as the row above. |
+| Slack accepts, but the reply is lost | A second message can arrive. This is rare and harmless. |
+
+The script waits until the next start instead of a retry loop. The timer is already the retry.
+
+## 10. Setup and removal
+
+`--setup` writes the launchd file and loads it. `--remove` unloads it and deletes it. Neither command sends a message. `--dry-run` prints the message and sends nothing.
+
+The setup test is `--send` after 8:30. You confirm that the phone shows a push.

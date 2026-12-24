@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slack reminder flow</title>
+<style>
+:root{--bg:#fff;--fg:#111;--old:#e5e7eb;--olds:#6b7280;--new:#bfdbfe;--news:#1d4ed8;--fail:#fecaca;--fails:#b91c1c}
+@media (prefers-color-scheme:dark){:root{--bg:#111827;--fg:#f3f4f6;--old:#374151;--olds:#9ca3af;--new:#1e3a8a;--news:#60a5fa;--fail:#7f1d1d;--fails:#f87171}}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px system-ui,sans-serif;text-align:center}
+h1{font-size:16px;margin:10px 0 4px}
+svg{width:100%;max-width:820px;max-height:calc(100vh - 80px)}
+text{fill:var(--fg);font-size:13px;text-anchor:middle}
+.old{fill:var(--old);stroke:var(--olds)}.new{fill:var(--new);stroke:var(--news)}.fail{fill:var(--fail);stroke:var(--fails)}
+.e{fill:none;stroke:var(--olds);stroke-width:1.5;marker-end:url(#a)}
+.f{fill:none;stroke:var(--fails);stroke-width:1.5;marker-end:url(#a)}
+.k span{display:inline-block;width:10px;height:10px;margin:0 4px 0 14px;border:1px solid}
+</style></head><body>
+<h1>Slack reminder: one run of the script</h1>
+<div class="k"><span style="background:var(--old);border-color:var(--olds)"></span>exists today<span style="background:var(--new);border-color:var(--news)"></span>new<span style="background:var(--fail);border-color:var(--fails)"></span>failure path</div>
+<svg viewBox="0 0 820 700" role="img" aria-label="Flow of the Slack reminder">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--olds)"/></marker></defs>
+
+<rect class="new" x="280" y="8" width="260" height="36" rx="6"/><text x="410" y="31">Start every 15 minutes</text>
+<path class="e" d="M410 44V60"/>
+<polygon class="new" points="410,60 560,94 410,128 260,94"/><text x="410" y="91">After 8:30 and</text><text x="410" y="107">not sent today?</text>
+<path class="e" d="M560 94H620"/><text x="588" y="88">no</text>
+<rect class="new" x="620" y="76" width="140" height="36" rx="6"/><text x="690" y="99">Stop</text>
+<path class="e" d="M410 128V152"/><text x="428" y="144">yes</text>
+
+<polygon class="new" points="410,152 540,182 410,212 280,182"/><text x="410" y="187">Webhook set?</text>
+<path class="f" d="M280 182H190"/><text x="240" y="176">no</text>
+<path class="e" d="M410 212V236"/><text x="428" y="228">yes</text>
+
+<rect class="old" x="280" y="236" width="260" height="36" rx="6"/><text x="410" y="259">Pick the topic and the pages</text>
+<path class="e" d="M410 272V292"/>
+<rect class="old" x="280" y="292" width="260" height="36" rx="6"/><text x="410" y="315">Read or write one question each</text>
+<path class="e" d="M410 328V350"/>
+<polygon class="new" points="410,350 540,380 410,410 280,380"/><text x="410" y="385">Any question?</text>
+<path class="f" d="M280 380H190"/><text x="240" y="374">no</text>
+<path class="e" d="M410 410V434"/><text x="428" y="426">yes</text>
+
+<rect class="new" x="280" y="434" width="260" height="36" rx="6"/><text x="410" y="457">Post to Slack, no answers</text>
+<path class="e" d="M410 470V492"/>
+<polygon class="new" points="410,492 540,526 410,560 280,526"/><text x="410" y="531">Slack's reply?</text>
+
+<path class="f" d="M280 526H190"/><text x="238" y="520">refused</text>
+<path class="f" d="M540 526H620"/><text x="580" y="518">busy or</text><text x="580" y="542">no network</text>
+<path class="e" d="M410 560V590"/><text x="448" y="580">accepted</text>
+
+<rect class="new" x="280" y="590" width="260" height="36" rx="6"/><text x="410" y="613">Record today as sent</text>
+<path class="e" d="M410 626V648"/>
+<rect class="new" x="280" y="648" width="260" height="44" rx="6"/><text x="410" y="667">You recall on the phone,</text><text x="410" y="684">then rate on the Mac</text>
+
+<rect class="fail" x="20" y="162" width="170" height="384" rx="6"/><text x="105" y="345">Warn on the Mac,</text><text x="105" y="363">once a day.</text><text x="105" y="381">Day stays open.</text>
+<path class="f" d="M105 546V610"/>
+<rect class="fail" x="20" y="610" width="170" height="52" rx="6"/><text x="105" y="632">Next start tries</text><text x="105" y="650">again</text>
+
+<rect class="fail" x="620" y="500" width="180" height="52" rx="6"/><text x="710" y="522">Day stays open.</text><text x="710" y="540">Next start tries again</text>
+</svg>
+</body></html>
