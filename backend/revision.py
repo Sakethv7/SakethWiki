@@ -306,6 +306,11 @@ def is_filling(slug: str) -> bool:
     return slug in _filling
 
 
+def question_of_the_day(day: date, slug: str, questions: list[dict]) -> dict:
+    """The same page asks the same question all day, in the app and in Slack."""
+    return questions[random.Random(f"q:{day.isoformat()}:{slug}").randrange(len(questions))]
+
+
 # ── the day's view ───────────────────────────────────────────────────────────
 
 def today_view(day: date, summary: bool = False) -> dict:
@@ -323,7 +328,7 @@ def today_view(day: date, summary: bool = False) -> dict:
         item = {"slug": p.slug, "title": p.title, "folder": p.folder, "bucket": pick["bucket"],
                 "rating_today": rated.get(p.slug), "question": None, "answer": None}
         if questions:
-            q = questions[random.Random(f"q:{day.isoformat()}:{p.slug}").randrange(len(questions))]
+            q = question_of_the_day(day, p.slug, questions)
             item.update(status="ready", question=q["question"], answer=q["answer"])
         else:
             item["status"] = "preparing"

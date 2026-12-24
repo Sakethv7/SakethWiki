@@ -106,3 +106,112 @@ the same set. A new day gives a new set.
 **Given up.** Pure "most-at-risk first" ordering. The buckets guarantee a mix
 of old and new pages even when many recent pages are due, which is the point
 of revising older knowledge.
+
+## ADR-7: Send the reminder through a Slack incoming webhook
+
+Status: accepted and built, 2026-12-24. Explainer for ADR-7 to ADR-9: [slack-reminder-flow.html](../visuals/slack-reminder-flow.html)
+
+### Visual Level
+
+```mermaid
+flowchart TD
+    A[Build the message on the Mac] --> B[Post it to the secret Slack address]
+    B --> C{Did Slack accept it?}
+    C -- yes --> D[Show a push on your phone]
+    C -- no --> E[Warn on the Mac]
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef fail fill:#fecaca,stroke:#b91c1c,color:#000;
+    class B,C,D new;
+    class E fail;
+```
+
+One web request delivers the message. Blue is new and red is the failure path.
+
+**Context.** You asked for Slack, iMessage or something easier. The reminder must reach your phone.
+
+**Options.**
+
+| Option | Summary |
+|---|---|
+| A. Slack incoming webhook | One web request. One secret. Needs a Slack workspace and the phone app. |
+| B. iMessage to yourself | No new app. A script must control Messages. A message to your own number may give no alert. This is not tested. |
+| C. ntfy | A free push app with no account. Anyone who knows the topic name can read it. |
+| D. A Slack bot | Can take ratings from the phone. Needs a server that is always on. |
+
+**Choice: A.** It is the smallest option that gives a phone push.
+
+**Consequences.** Set the channel to notify for all messages. Without that, Slack may show no push. You check this in the setup test.
+
+**Given up.** You cannot rate or reveal answers in Slack. Slack stores your page titles and questions. If the address leaks, another person can post in your channel. You then delete the webhook in Slack and make a new one.
+
+## ADR-8: A launchd script sends it, not the app and not GitHub
+
+Status: accepted and built, 2026-12-24. Explainer: [slack-reminder-flow.html](../visuals/slack-reminder-flow.html)
+
+### Visual Level
+
+```mermaid
+flowchart TD
+    A[Start the script from the Mac timer] --> B{Is today already sent?}
+    B -- yes --> C[Stop]
+    B -- no --> D[Send the message]
+    D --> E{Did it arrive?}
+    E -- yes --> F[Record today as sent]
+    E -- no --> G[Try again in 15 minutes]
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef fail fill:#fecaca,stroke:#b91c1c,color:#000;
+    class A,B,C,D,F new;
+    class E,G fail;
+```
+
+The Mac timer replaces the timer inside the app. Blue is new and red is the failure path.
+
+**Context.** ADR-2 put the timer in the Mac app, because a click must open the app. A Slack message has no such need. A closed app sends nothing.
+
+**Options.**
+
+| Option | Summary |
+|---|---|
+| A. Timer in the Mac app | No new timer. Stops when the app is closed. |
+| B. launchd script on the Mac | Runs without the app. Stops when the Mac sleeps. |
+| C. The GitHub night job | Runs with the Mac off. The job started 7 hours late on its first night (E21). It has no rating log, and its wiki copy can be old. |
+
+**Choice: B.** The script starts every 15 minutes and sends once after 8:30. A missed morning is caught at wake. The same rule retries a network error with no extra code.
+
+**Given up.** No message while the Mac sleeps. One more launchd job to install and to remove. ADR-2 stays in force for the Mac notification.
+
+## ADR-9: Send the questions without the answers
+
+Status: accepted and built, 2026-12-24. Explainer: [slack-reminder-flow.html](../visuals/slack-reminder-flow.html)
+
+### Visual Level
+
+```mermaid
+flowchart TD
+    A[Get today's pages] --> B[Get one question for each page]
+    B --> C{Does the page have a question?}
+    C -- yes --> D[Add the title and the question]
+    C -- no --> E[Leave the page out]
+    D --> F[Keep the answers on the Mac]
+    E --> F
+    classDef new fill:#bfdbfe,stroke:#1d4ed8,color:#000;
+    classDef fail fill:#fecaca,stroke:#b91c1c,color:#000;
+    class D,F new;
+    class E fail;
+```
+
+The message asks you to recall before you see an answer. Blue is new and red is the failure path.
+
+**Context.** Recall works when you try to answer before you see the answer. A Slack message cannot hide text until you ask for it.
+
+**Options.**
+
+| Option | Summary |
+|---|---|
+| A. Topic and count only | Small. Gives you nothing to do on the phone. |
+| B. Topic and questions | You can recall on the phone. You check the answers on the Mac. |
+| C. Questions and answers | You see the answer before you try. |
+
+**Choice: B.**
+
+**Given up.** You cannot check an answer on the phone. Some people lose interest if they cannot check at once.
