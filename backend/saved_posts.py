@@ -49,18 +49,21 @@ ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 X_KEYS = ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_TOKEN_SECRET")
 MAX_READS = 3   # the extractor changes its mind about short posts
 MAX_IMAGES = 8
-MAX_CLIP_SECONDS = 300   # for each post
+MAX_CLIP_SECONDS = 600   # for each post
 MAX_FRAMES = 12          # for each post
-MAX_CLIP_BYTES = 100_000_000
+MAX_CLIP_BYTES = 200_000_000   # 10 minutes at CLIP_BITRATE is 165 MB
 CLIP_BITRATE = 2_200_000   # X's 720p file. Text in the 360p file is too small to read.
 CLIP_TIMEOUT = 300
-MAX_POINTS = 10   # the model sometimes writes more than the rule allows
-SOURCE_CHARS = 10_000   # the most text the extractor reads
+MAX_POINTS = 15   # the model sometimes writes more than the rule allows
+SOURCE_CHARS = 40_000   # the most text the extractor reads: an X article or the speech of a long clip
 POINT_RULE = (
-    "one bullet for each distinct idea that the author states, from 1 to 10 bullets. If the source is a list, for example 7 designs, "
+    "one bullet for each distinct idea that the author states, from 1 to 15 bullets. If the source is a list, for example 7 designs, "
     "give each item its own bullet. Never add a bullet to reach a number. Ignore promotion: requests to follow or share, courses, "
     "products and newsletters. Each bullet 1-2 sentences, in neutral, precise technical prose (no first-person, no 'I learned'). "
     "State facts and mechanisms directly.")
+CLIP_RULE = ("If the posts explain more than the clip, the clip is only an example. Then the title, the page name and the key bullet "
+             "are about the posts, and the subject of the example gets no bullet.")
+SMALL_WORDS = {"and", "as", "for", "from", "in", "of", "on", "the", "to", "vs", "with"}   # in page names
 SHORT_POST_CHARS = 400   # a post shorter than this that links out is mostly a pointer to the article
 _one_clip = threading.Lock()   # the speech step uses all processor cores
 
@@ -194,17 +197,34 @@ def saved_source(url: str) -> str | None:
     return None
 
 
-def read_thread(url: str) -> list[dict]:
-    """The post and the other posts of its author in the same thread, oldest first."""
+def _ask_service(url: str) -> dict:
     resp = httpx.get(f"https://api.fxtwitter.com/2/thread/{url.rsplit('/', 1)[-1]}",
                      headers={"User-Agent": "personal-wiki/1.0"}, timeout=20)
     resp.raise_for_status()
-    body = resp.json()
+    return resp.json()
+
+
+def with_quoted_article(post: dict) -> dict:
+    """The service gives only the title of a quoted X article, so read the quoted post itself."""
+    quoted = post.get("quote") or {}
+    article = quoted.get("article")
+    if not article or (article.get("content") or {}).get("blocks"):
+        return post
+    try:
+        full = _ask_service(quoted["url"])["status"]
+    except httpx.HTTPError:
+        return post   # the post itself is still usable
+    return {**post, "quote": {**full, "text": wiki._tweet_text(full)}}
+
+
+def read_thread(url: str) -> list[dict]:
+    """The post and the other posts of its author in the same thread, oldest first."""
+    body = _ask_service(url)
     author = body["status"]["author"]["id"]
     posts = [p for p in body.get("thread") or [body["status"]] if p["author"]["id"] == author]
     if not posts:
         raise ValueError("the thread is empty")
-    return sorted(posts, key=lambda p: int(p["id"]))
+    return [with_quoted_article(p) for p in sorted(posts, key=lambda p: int(p["id"]))]
 
 
 def handled_with(post_id: str, thread: list[str]) -> str | None:
@@ -336,7 +356,8 @@ def extract_useful(text: str, images: list[dict], url: str) -> dict:
     rejection, item = None, None
     for _ in range(MAX_READS):
         try:
-            item = wiki._extract_with_sonnet(text, images, url, pages, bullet_rule_override=POINT_RULE)
+            item = wiki._extract_with_sonnet(text, images, url, pages, bullet_rule_override=POINT_RULE,
+                                             content_budget_override=SOURCE_CHARS)
         except wiki.HTTPException as e:
             if rejection or not _is_rejection(e):
                 raise
@@ -406,7 +427,7 @@ def review_post(url: str) -> dict:
 def _judge(url: str, posts: list[dict], said: str = "", frames: list[dict] | None = None) -> dict:
     """Extract, compare and check the joined posts of one thread."""
     try:
-        text = thread_text(posts) + (f"\n\n---\n\n{said}" if said else "")
+        text = thread_text(posts) + (f"\n\n---\n\n{CLIP_RULE}\n{said}" if said else "")
         if frames:
             text += f"\n\nThe last {len(frames)} attached images are frames of the video, in time order."
         photos = post_images(posts)
@@ -513,6 +534,9 @@ def _label(f: dict) -> str:
         return " *(author's view)*"
     if f["action"] in ("save", "correct_wiki"):
         return f" ([source]({f['source_url']}))"
+    if f["action"] == "save_partly":
+        true = sum(p["verdict"] == "supported" for p in f["parts"])
+        return f" *({true} of {len(f['parts'])} facts confirmed: [source]({f['source_url']}))*"
     if f["action"] == "save_both":
         return f" ([source]({f['source_url']}){', ' + f['version'] if f['version'] else ''})"
     return " *(unverified)*"
@@ -564,13 +588,22 @@ def _record(row: dict) -> None:
         f.write(json.dumps({"ts": datetime.now().isoformat(), **row}, ensure_ascii=False) + "\n")
 
 
+def related_pages(item: dict) -> list[str]:
+    """The suggested pages that exist and share a subject with this post. The model leaves the date out of a dated name."""
+    pages = {name: p["name"] for p in vault_reader.list_concept_pages() for name in (page_match._DATED.sub("", p["name"]), p["name"])}
+    about = capture_compare._tokens(" ".join([item["title"], *item["summary"], *item.get("key_concepts", [])]))
+    own = (item.get("conflict_report") or {}).get("target_page")
+    found = [pages[s] for s in item.get("suggested_wikilinks", []) if s in pages and pages[s] != own]
+    return [p for p in found if len(words := set(page_match._DATED.sub("", p).split("-")) - SMALL_WORDS) and len(words & about) >= min(2, len(words))]
+
+
 def save_post(result: dict) -> dict:
     """Write one create or append. Returns the ledger row."""
     item, report = dict(result["item"]), result["item"]["conflict_report"]
     facts, archive = item.get("facts", []), ""
     if result["action"] == "append":
         return _record_save(result, *_append(item, report, facts))
-    item["summary"] = labeled(item["summary"], facts)
+    item.update(summary=labeled(item["summary"], facts), suggested_wikilinks=related_pages(item))
     if capture_compare.find_page_path(item["suggested_page"]):   # the matcher said this page is about something else
         item["suggested_page"] = wiki.wiki_writer._free_slug(item["suggested_page"])
     return _record_save(result, wiki.wiki_writer.write_approved(item), archive)
@@ -588,7 +621,7 @@ def _append(item: dict, report: dict, facts: list[dict]) -> tuple[str, str]:
         if corrections:
             correct_page(path, corrections)
         if new:
-            written = wiki.wiki_writer.write_approved({**item, "summary": labeled(new, facts), "resolution": "append", "suggested_page": target})
+            written = wiki.wiki_writer.write_approved({**item, "summary": labeled(new, facts), "suggested_wikilinks": related_pages(item), "resolution": "append", "suggested_page": target})
     except Exception:
         path.write_bytes(archived.read_bytes())   # never leave a page half changed
         raise

@@ -20,7 +20,6 @@ def test_minimal_item():
     today = datetime.now().strftime("%Y-%m-%d")
 
     assert section.startswith(f"## [Untitled]() · {today}\n\n")
-    assert "**Insight map**" not in section
     assert "Related:" not in section
     assert "**Links:**" not in section
     assert "```mermaid" not in section
@@ -40,10 +39,8 @@ def test_full_item():
     section = wiki_writer._format_section(item)
 
     assert section.startswith("## [Backpressure](https://example.com/a) · ")
-    assert "| Insight | Why it matters |" in section
-    assert "| Queues need limits | or memory grows without bound |" in section
     assert "- Queues need limits — or memory grows without bound\n- I learned that slow consumers push back" in section
-    # Key insight is the last bullet with the "I learned that" opener stripped.
+    # With no named bullet, the key insight is the last one with the "I learned that" opener stripped.
     assert "**Key insight:** Slow consumers push back" in section
     # Wikilinks are kebab-cased and alias-resolved.
     assert "Related: [[queue-theory]], [[agents]]" in section
@@ -52,13 +49,12 @@ def test_full_item():
     assert "\n```mermaid\ngraph TD; A-->B\n```\n" in section
 
 
-def test_single_bullet_has_no_table():
-    section = wiki_writer._format_section({"summary": ["One point only"]})
-    assert "**Insight map**" not in section
-    assert "**Key insight:** One point only" in section
+def test_the_named_bullet_is_the_key_insight_with_its_label():
+    item = {"summary": ["First. *(unverified)*", "Second.", "Third."], "key_insight": "First."}
+    assert "**Key insight:** First. *(unverified)*" in wiki_writer._format_section(item)
+    assert "**Key insight:** Third." in wiki_writer._format_section({**item, "key_insight": "A bullet that was dropped."})
 
 
-def test_pipes_in_summary_do_not_break_table():
-    section = wiki_writer._format_section({"summary": ["a | b: c", "d: e | f"]})
-    assert "| a \\| b | c |" in section
-    assert "| d | e \\| f |" in section
+def test_a_color_mark_inside_a_diagram_box_moves_out_of_it():
+    section = wiki_writer._format_section({"diagram": "flowchart TD\n  A[Post-process:::accent] --> B:::accent"})
+    assert "A[Post-process]:::accent --> B:::accent" in section

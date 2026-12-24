@@ -148,7 +148,7 @@ def write_approved(item: dict) -> str:
         evolution = {
             "evolution_type": "refines",
             "evolution_reason": "clip merged into page by user",
-            "updated_understanding": _distill_insight(item.get("summary", [])),
+            "updated_understanding": _key_insight(item),
         }
         new_content = _merge_page(page_path.read_text(encoding="utf-8"), item.get("merged_body", ""), item)
     elif resolution == "replace":
@@ -156,7 +156,7 @@ def write_approved(item: dict) -> str:
         evolution = {
             "evolution_type": "supersedes",
             "evolution_reason": "page replaced by user",
-            "updated_understanding": _distill_insight(item.get("summary", [])),
+            "updated_understanding": _key_insight(item),
         }
         new_content = _create_page(page_name, page_item, section, evolution)
     elif page_path.exists():
@@ -173,7 +173,7 @@ def write_approved(item: dict) -> str:
 
         new_content = _evolve_page(existing, section, item, evolution)
     else:
-        evolution = {"evolution_type": "extends", "evolution_reason": "initial entry", "updated_understanding": _distill_insight(item.get("summary", []))}
+        evolution = {"evolution_type": "extends", "evolution_reason": "initial entry", "updated_understanding": _key_insight(item)}
         new_content = _create_page(page_name, page_item, section, evolution)
 
     _atomic_write(page_path, new_content)
@@ -218,7 +218,7 @@ def _analyze_evolution(existing_content: str, item: dict) -> dict:
     # Strip frontmatter and cap body for token efficiency
     body = _strip_frontmatter(existing_content)[:2000]
     summary = "\n".join(f"- {b}" for b in item.get("summary", []))
-    key_insight = _distill_insight(item.get("summary", []))
+    key_insight = _key_insight(item)
     source_title = item.get("title", "Untitled")
 
     # Extract current understanding block if it exists
@@ -252,6 +252,7 @@ Return ONLY a JSON object with exactly these fields:
 How sure updated_understanding may sound:
 - A bullet that ends with a source link is a checked fact. State it plainly.
 - A bullet marked (unverified) is not proven. A bullet marked (author's view) is an opinion.
+- A bullet marked "N of M facts confirmed" is only partly proven. Treat it like (unverified).
 - Each sentence that uses such a bullet must say so in its own words, for example "One post claims that ... (not verified)" or "One author advises ...".
 - If most new bullets are marked, start updated_understanding with "According to one post, not verified:" or "One author argues that".
 - Keep any such wording that the page already uses.
@@ -291,7 +292,7 @@ Be strict about duplicates — if the core insight is already captured, call it 
         return {
             "evolution_type": "extends",
             "evolution_reason": "new source added",
-            "updated_understanding": kept or _distill_insight(item.get("summary", [])),
+            "updated_understanding": kept or _key_insight(item),
         }
 
 
@@ -389,9 +390,10 @@ def trust_line(page: str) -> str:
     claims = [line for s in sections for line in s.splitlines() if line.startswith("- ")]
     source = sum("([source](" in c for c in claims)
     unverified = sum("*(unverified)*" in c for c in claims)
+    partly = sum("facts confirmed: " in c for c in claims)
     views = sum("*(author's view)*" in c for c in claims)
-    return (f"> *Claims on this page: {source} with a source, {unverified} unverified, {views} author's views, "
-            f"{len(claims) - source - unverified - views} not checked.*")
+    return (f"> *Claims on this page: {source} with a source, {partly} partly confirmed, {unverified} unverified, {views} author's views, "
+            f"{len(claims) - source - partly - unverified - views} not checked.*")
 
 
 def _with_trust_line(page: str) -> str:
@@ -407,7 +409,7 @@ def _create_page(page_name: str, item: dict, section: str, evolution: dict) -> s
     source_url = item.get("url", "")
     today = datetime.now().strftime("%Y-%m-%d")
     display_title = item.get("suggested_page", page_name).replace("-", " ").title()
-    initial_understanding = evolution.get("updated_understanding", _distill_insight(item.get("summary", [])))
+    initial_understanding = evolution.get("updated_understanding", _key_insight(item))
 
     tags_str = "[" + ", ".join(tags) + "]"
     sources_str = '["' + source_url + '"]' if source_url else "[]"
@@ -444,14 +446,11 @@ def _format_section(item: dict) -> str:
     today         = datetime.now().strftime("%Y-%m-%d")
 
     bullets  = "\n".join(f"- {b}" for b in summary_bullets)
-    table = _summary_to_table(summary_bullets)
     normalized = [_wikilink_to_kebab(w) for w in wikilinks]
     related  = ", ".join(f"[[{w}]]" for w in normalized) if normalized else ""
-    key_insight = _distill_insight(summary_bullets)
+    key_insight = _key_insight(item)
 
     section = f"## [{source_title}]({source_url}) · {today}\n\n"
-    if table:
-        section += "**Insight map**\n\n" + table + "\n\n"
     section += f"{bullets}\n\n**Key insight:** {key_insight}\n"
     if related:
         section += f"\nRelated: {related}\n"
@@ -462,47 +461,11 @@ def _format_section(item: dict) -> str:
 
     diagram = item.get("diagram", "").strip()
     if diagram:
+        diagram = re.sub(r":::(\w+)([\])}]+)", r"\2:::\1", diagram)   # the model writes A[Text:::accent], which shows the mark as text
         section += f"\n```mermaid\n{diagram}\n```\n"
 
     section += "\n---"
     return section
-
-
-def _summary_to_table(summary_bullets: list[str]) -> str:
-    """
-    Render a compact markdown table for scannability.
-    Deterministic heuristic split:
-    - Left: core claim
-    - Right: why-it-matters / mechanism
-    """
-    rows = []
-    for b in summary_bullets or []:
-        text = " ".join(str(b).split())
-        if not text:
-            continue
-        left, right = _split_claim(text)
-        # Escape pipes so markdown table doesn't break
-        left = left.replace("|", "\\|")
-        right = right.replace("|", "\\|")
-        rows.append((left, right))
-    if len(rows) < 2:
-        return ""
-    out = ["| Insight | Why it matters |", "|---|---|"]
-    out.extend([f"| {l} | {r} |" for l, r in rows])
-    return "\n".join(out)
-
-
-def _split_claim(text: str) -> tuple[str, str]:
-    # Prefer em-dash style split, then semicolon/colon, else midpoint fallback
-    for sep in [" — ", "; ", ": "]:
-        if sep in text:
-            a, b = text.split(sep, 1)
-            return a.strip(), b.strip()
-    words = text.split()
-    if len(words) < 10:
-        return text, "Context retained from source."
-    pivot = max(6, min(len(words) - 3, len(words) // 2))
-    return " ".join(words[:pivot]).strip(), " ".join(words[pivot:]).strip()
 
 
 # ── vault index / log ─────────────────────────────────────────────────────────
@@ -679,6 +642,12 @@ def _strip_frontmatter(content: str) -> str:
 
 def _wikilink_to_kebab(text: str) -> str:
     return identity.resolve_slug(text)
+
+
+def _key_insight(item: dict) -> str:
+    """The bullet that the extractor named as the most important, else the last one."""
+    bullets, named = item.get("summary", []), item.get("key_insight")
+    return _distill_insight([b for b in bullets if named and b.startswith(named)][:1] or bullets)
 
 
 def _distill_insight(bullets: list) -> str:

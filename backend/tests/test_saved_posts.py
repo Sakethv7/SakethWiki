@@ -158,19 +158,19 @@ def test_a_long_post_has_its_images_read_too(monkeypatch):
     monkeypatch.setattr(saved_posts, "check_facts", lambda *a: ("create", "checked"))   # no paid calls in tests
     got = {}
 
-    def extract(text, images, url, pages, bullet_rule_override):
-        got.update(images=images, rule=bullet_rule_override)
-        return {"title": "t", "source_verdict": "ingest", "summary": ["c"] * 11, "suggested_page": "p"}
+    def extract(text, images, url, pages, bullet_rule_override, content_budget_override):
+        got.update(images=images, rule=bullet_rule_override, budget=content_budget_override)
+        return {"title": "t", "source_verdict": "ingest", "summary": ["c"] * 16, "suggested_page": "p"}
 
-    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [_post(1, "x" * 12_000)])
+    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [_post(1, "x" * 42_000)])
     monkeypatch.setattr(saved_posts, "post_images", lambda posts: [{"data": "", "mediaType": "image/jpeg"}])
     monkeypatch.setattr(saved_posts.wiki, "_extract_with_sonnet", extract)
     monkeypatch.setattr(saved_posts, "stated_claims", lambda claims, text, images: claims)
     monkeypatch.setattr(saved_posts.page_match, "pick_page", lambda item: (None, 0.0))
     result = saved_posts.review_post("https://x.com/i/status/1")
-    assert got["images"] and "from 1 to 10" in got["rule"]
-    assert len(result["item"]["summary"]) == 10
-    assert result["action"] == "create" and "Read the first 10,000 of" in result["reason"]
+    assert got["images"] and "from 1 to 15" in got["rule"] and got["budget"] == saved_posts.SOURCE_CHARS
+    assert len(result["item"]["summary"]) == 15
+    assert result["action"] == "create" and "Read the first 40,000 of" in result["reason"]
 
 
 # ── threads and clips ────────────────────────────────────────────────────────
@@ -187,6 +187,19 @@ def test_a_thread_holds_only_the_posts_of_its_author_in_order(monkeypatch):
     assert [p["id"] for p in posts] == ["4", "5"]
     text = saved_posts.thread_text(posts)
     assert text.index("\na") < text.index("\nb")
+
+
+@pytest.mark.parametrize("code,expected", [(200, "The full text."), (404, "Look at this")])
+def test_a_quoted_article_is_read_in_full(monkeypatch, code, expected):
+    quote = {"url": "https://x.com/a/status/7", "text": "", "article": {"title": "How", "content": {"blocks": []}}}
+    full = {**_post(7, ""), "article": {"title": "How", "content": {"blocks": [{"text": "The full text."}]}}}
+
+    def get(url, headers, timeout):
+        old = url.endswith("/7")
+        return saved_posts.httpx.Response(code if old else 200, json={"status": full if old else {**_post(5, "Look at this"), "quote": quote}},
+                                          request=saved_posts.httpx.Request("GET", url))
+    monkeypatch.setattr(saved_posts.httpx, "get", get)
+    assert expected in saved_posts.thread_text(saved_posts.read_thread("https://x.com/i/status/5"))
 
 
 def test_a_thread_that_does_not_load_fails_the_post(monkeypatch):
@@ -233,14 +246,14 @@ def reader(monkeypatch):
 
 
 def test_a_long_clip_is_named_in_the_reason_the_ledger_and_the_source_record(vault, monkeypatch, reader):
-    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [_with_clips(_clip(300.6))])
+    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [_with_clips(_clip(600.6))])
     monkeypatch.setattr(saved_posts, "_judge", lambda *a: _result("create"))
     r = saved_posts.review_post(URL)
     saved_posts.save_all([r])
     row = saved_posts.read_ledger()["42"]
-    assert not reader and "301 s of video were not watched." in r["reason"]
-    assert (row["clip_seconds"], row["clip_watched"]) == (301, 0)
-    assert "**Not watched:** 301 s of video" in next((vault / "sources").glob("*.md")).read_text(encoding="utf-8")
+    assert not reader and "601 s of video were not watched." in r["reason"]
+    assert (row["clip_seconds"], row["clip_watched"]) == (601, 0)
+    assert "**Not watched:** 601 s of video" in next((vault / "sources").glob("*.md")).read_text(encoding="utf-8")
 
 
 def test_a_short_clip_reaches_the_extractor_and_its_transcript_is_kept(vault, monkeypatch, reader):
@@ -249,7 +262,7 @@ def test_a_short_clip_reaches_the_extractor_and_its_transcript_is_kept(vault, mo
     def extract(text, images, url):
         got.update(text=text, images=images)
         return {**_result("create")["item"], "source_verdict": "ingest"}
-    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [_with_clips(_clip(300))])
+    monkeypatch.setattr(saved_posts, "read_thread", lambda url: [_with_clips(_clip(600))])
     monkeypatch.setattr(saved_posts, "post_images", lambda posts: [{"data": "photo", "mediaType": "image/png"}])
     monkeypatch.setattr(saved_posts, "extract_useful", extract)
     monkeypatch.setattr(saved_posts, "stated_claims", lambda claims, text, images: claims)
@@ -260,17 +273,17 @@ def test_a_short_clip_reaches_the_extractor_and_its_transcript_is_kept(vault, mo
     assert "[1:15] Cache the keys." in got["text"] and "can mishear names" in got["text"]
     assert [i["data"] for i in got["images"]] == ["photo", "AA", "AA"]
     assert r["images"] == 1 and "not watched" not in r["reason"]
-    assert saved_posts.read_ledger()["42"]["clip_watched"] == 300
+    assert saved_posts.read_ledger()["42"]["clip_watched"] == 600
     assert "The last 2 attached images are frames" in got["text"]
     record = next((vault / "sources").glob("*.md")).read_text(encoding="utf-8")
     assert "[1:15] Cache the keys." in record and "attached images" not in record
 
 
 def test_clips_share_the_time_and_the_frames_of_one_post(reader):
-    post = {**_with_clips(_clip(200, "a"), _clip(150, "b")), "quote": {"media": {"videos": [_clip(60, "c")]}}}
+    post = {**_with_clips(_clip(400, "a"), _clip(300, "b")), "quote": {"media": {"videos": [_clip(60, "c")]}}}
     text, frames, missed = saved_posts.clip_material([post])
     assert [(u[-5:], n) for u, n in reader] == [("a.mp4", 6), ("c.mp4", 6)]
-    assert missed == 150 and len(frames) == 4
+    assert missed == 300 and len(frames) == 4
 
 
 def test_only_the_720p_file_from_the_video_server_is_used():
@@ -471,13 +484,21 @@ def test_a_stub_summary_at_the_end_of_a_page_is_replaced():
 def test_the_page_counts_its_labels_and_keeps_one_count_line():
     writer = saved_posts.wiki.wiki_writer
     evolution = {"evolution_type": "extends", "evolution_reason": "r", "updated_understanding": "New summary."}
-    section = "## [New](u) · 2026-01-02\n\n- A. ([source](https://s))\n- B. *(unverified)*\n- C. *(author's view)*\n"
+    section = "## [New](u) · 2026-01-02\n\n- A. ([source](https://s))\n- B. *(unverified)*\n- C. *(author's view)*\n- D. *(2 of 3 facts confirmed: [source](https://s))*\n"
     page = writer._evolve_page(writer._evolve_page(PAGE, section, {}, evolution), section, {}, evolution)
     assert page.count("Claims on this page") == 1
-    assert "2 with a source, 2 unverified, 2 author's views, 1 not checked." in page
+    assert "2 with a source, 2 partly confirmed, 2 unverified, 2 author's views, 1 not checked." in page
     assert page.index("New summary.") < page.index("Claims on this page") < page.index("evolved")
 
 
-def test_the_table_shows_every_point():
-    rows = [f"Point {i} is about one design and its cost." for i in range(10)]
-    assert saved_posts.wiki.wiki_writer._summary_to_table(rows).count("\n") == 11
+def test_related_links_go_only_to_pages_that_exist_and_share_the_subject(vault):
+    for name in ("2026-05-25-forms-of-agent-memory", "action-gating-for-agents", "rag"):
+        (vault / "cs" / f"{name}.md").write_text(PAGE, encoding="utf-8")
+    item = {"title": "RAG", "summary": ["Agent memory comes in forms.", "Effective action depends on the case."], "suggested_wikilinks":
+            ["forms-of-agent-memory", "action-gating-for-agents", "no-such-page", "rag"]}
+    assert saved_posts.related_pages(item) == ["2026-05-25-forms-of-agent-memory", "rag"]
+
+
+def test_a_partly_confirmed_claim_says_how_much(vault):
+    fact = {"claim": "c", "action": "save_partly", "source_url": "https://s", "parts": [{"verdict": "supported"}, {"verdict": "not_settled"}]}
+    assert saved_posts.labeled(["c"], [fact]) == ["c *(1 of 2 facts confirmed: [source](https://s))*"]
