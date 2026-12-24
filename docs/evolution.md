@@ -248,6 +248,39 @@ Grey is a replaced belief, blue is current, and the uncolored E3 step is narrowe
 | Status | current |
 | ADR | `docs/saved-posts-pipeline/adr.md` ADR 16, ADR 17 |
 
+### E20 (2026-12-24): The job picks and copies well, but it rarely confirms a fact and it misses long content
+
+| Line | |
+|---|---|
+| Came from | E15 and E19, and the owner's question about how good the results are |
+| Evidence | Claude read all 29 decisions so far beside the posts. 11 were saved and 18 skipped. None of the 11 is noise, and 1 is weak (a to-do list). 3 skips lost useful content: 2 clips over 5 minutes, and 1 quoted X article that the service returns without its text. Of 58 saved points, 28 are views, 28 unverified and 2 confirmed. Measured test on 5 stored claims: as written, 1 of 5 was confirmed. Split into single facts, 6 of 9 were. None of 5 false facts was confirmed. |
+| Against | All numbers in the points of one 7-image post match the images. So the reading of images is not the weak part. |
+| Limit | One reader, Claude, and no labels from the owner. Claude wrote the single facts and the false ones. Useful is a guess about the owner's taste. |
+| Status | current |
+| ADR | none yet |
+
+### E21 (2026-12-24): The first scheduled night ran, 7 hours late
+
+| Line | |
+|---|---|
+| Came from | E18 |
+| Evidence | Measured: planned for 03:37 UTC, started at 10:51 UTC, finished in 93 seconds. 4 new posts, no error. |
+| Against | It started at 5:51 am in New York, so the results were still ready before the morning. |
+| Limit | One night. |
+| Status | current |
+| ADR | `docs/saved-posts-pipeline/adr.md` ADR 20 |
+
+### E22 (2026-12-24): Single facts get confirmed, and longer content reaches the wiki
+
+| Line | |
+|---|---|
+| Came from | E20 |
+| Evidence | Measured on a copy of the wiki with the real posts. On 5 posts that were saved before, 2 of 25 checkable points were confirmed. Now 8 of 31 are confirmed and 15 are partly confirmed. The 3 useful posts that were skipped are saved. In the final version, none of 16 false claims was confirmed: 14 were rejected and 2 got "unverified". The old checker did the same on the same pages. |
+| Against | The first version called one false claim partly confirmed, because the model corrected the claim when it split it. The whole claim is now judged too. In 1 of 3 tries a post that only asks a question got a point. |
+| Limit | One run for each post in the final version, and 8 of the 29 posts were run in it. Claude wrote the false claims. No GitHub run yet. |
+| Status | current |
+| ADR | none. The owner asked for the fixes without design docs |
+
 ## Open
 
 1. Does a brief built from recent saves get opened more than the old topic of the day?

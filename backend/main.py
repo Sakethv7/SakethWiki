@@ -1428,6 +1428,10 @@ def _normalize_extraction_contract(data: dict, depth: str) -> dict:
     if depth == "short" and not data["diagram_plan"].get("needed"):
         data["knowledge_shape"] = "none"
 
+    bullets, key = data.get("summary") or [], data.pop("key_bullet", None)
+    if isinstance(key, int) and 1 <= key <= len(bullets):
+        data["key_insight"] = bullets[key - 1]   # the text, because later steps drop bullets
+
     if data.get("diagram"):
         data["diagram"] = _normalize_mermaid(data["diagram"])
     return data
@@ -1445,13 +1449,15 @@ def _curation_fields(data: dict) -> dict:
         "discarded_context": data.get("discarded_context", []),
         "knowledge_shape": data.get("knowledge_shape", "none"),
         "diagram_plan": data.get("diagram_plan", {}),
+        "key_insight": data.get("key_insight", ""),
     }
 
 
 def _extract_with_sonnet(text: str, images: Optional[list], source_url: str,
                          existing_pages: Optional[list] = None,
                          user_notes: Optional[str] = None,
-                         bullet_rule_override: Optional[str] = None) -> dict:
+                         bullet_rule_override: Optional[str] = None,
+                         content_budget_override: int = 10000) -> dict:
     """Extract structured metadata from content for the wiki.
 
     Model selection:
@@ -1546,7 +1552,7 @@ def _extract_with_sonnet(text: str, images: Optional[list], source_url: str,
         max_out = 1400  # Structured JSON needs headroom even for short captures.
 
     if bullet_rule_override:
-        bullet_rule, content_budget, max_out = bullet_rule_override, 10000, 3000
+        bullet_rule, content_budget, max_out = bullet_rule_override, content_budget_override, 6000
 
     content_budget = _ingest_source_budget(content_budget)
     source_chars_total = len(text or "")
@@ -1596,6 +1602,7 @@ Respond with a JSON object (no markdown fences) with exactly these fields:
   "knowledge_shape": "taxonomy | mechanism | architecture | argument | case_study | none",
   "key_concepts": ["concept1", "concept2"],
   "summary": ["bullet 1", "bullet 2", ...],
+  "key_bullet": 1,
   "suggested_page": "slug-for-concept-page (e.g. rag, kv-cache, compound-interest)",
   "suggested_wikilinks": ["related-concept-1", "related-concept-2"],
   "tags": ["Tag1", "Tag2"],
@@ -1613,6 +1620,7 @@ Rules:
 - discarded_context: 0-2 specific details intentionally excluded from durable notes, especially event chronology, hype context, or non-educational background.
 - knowledge_shape: choose the dominant structure before writing bullets. Use taxonomy for categories, mechanism for cause/effect or procedure, architecture for components/layers, argument for claims/tradeoffs, case_study for one concrete example, none for weak structure.
 - summary: {bullet_rule}
+- key_bullet: the number of the summary bullet that a reader should remember if they remember only one
 - suggested_page: use an existing slug if one fits; otherwise create a lowercase-hyphenated slug
 - suggested_wikilinks: 0-3 related concepts as kebab-case slugs — prefer existing page slugs listed above
 - tags: pick 1-3 from this exact list only: {tags_list}

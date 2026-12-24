@@ -172,7 +172,7 @@ def _diff_claims(claims: list[str], page_body: str) -> list[dict]:
     raw = llm_client.complete(
         task="capture_compare",
         model=_MODEL,
-        max_tokens=1500,
+        max_tokens=4000,
         messages=[{"role": "user", "content": _PROMPT.format(page=page_body, claims=numbered)}],
         expect_json=True,
         required_json_keys=["claims"],

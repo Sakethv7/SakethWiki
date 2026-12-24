@@ -52,13 +52,45 @@ def _answers(monkeypatch, *answers):
     return prompts
 
 
+def _one(verdict, quote=QUOTE, n=1):
+    return {"statements": [{"n": n, "verdict": verdict, "source": 1, "quote": quote}]}
+
+
+def _split(*verdicts):
+    return {"statements": [_one(v, n=i)["statements"][0] for i, v in enumerate(verdicts, 1)]}
+
+
+@pytest.mark.parametrize("parts,answers,action", [
+    (["The level is Serializable, corrected"], [_split("supported", "contradicted"), _one("contradicted")], "leave_out"),
+    (["Something small"], [_split("supported", "not_settled")], "save_partly"),   # most of the claim is not in its parts
+    (["The level is Read Committed for each statement"], [_split("supported", "not_settled")], "save"),
+])
+def test_a_bad_split_cannot_confirm_a_claim(monkeypatch, parts, answers, action):
+    _answers(monkeypatch, *answers)
+    assert fact_check.check_claim("The level is Read Committed for each statement.", {**FACT, "parts": parts})["action"] == action
+
+
+@pytest.mark.parametrize("verdicts,again,action", [
+    (["supported", "supported"], None, "save"),
+    (["supported", "not_settled"], None, "save_partly"),
+    (["not_settled", "not_settled"], None, "save_unverified"),
+    (["supported", "contradicted"], "contradicted", "leave_out"),   # one false fact makes the claim false
+    (["supported", "contradicted"], "supported", "save"),
+])
+def test_each_fact_of_a_claim_is_judged_alone(monkeypatch, verdicts, again, action):
+    prompts = _answers(monkeypatch, _split(*verdicts), *([_one(again)] if again else []))
+    r = fact_check.check_claim("fact a fact b", {**FACT, "parts": ["fact a", "fact b"]})
+    assert r["action"] == action
+    assert not again or ("fact b" in prompts[1] and "STATEMENT 2" not in prompts[1])   # only the rejected fact is asked again
+
+
 def test_a_quote_that_is_not_in_the_source_settles_nothing(monkeypatch):
-    _answers(monkeypatch, {"A": "supported", "source": 1, "quote": "Serializable is the default level in PostgreSQL"})
+    _answers(monkeypatch, _one("supported", "Serializable is the default level in PostgreSQL"))
     assert fact_check.check_claim("c", FACT)["action"] == "save_unverified"
 
 
 def test_a_quote_is_found_through_page_markup(monkeypatch):
-    _answers(monkeypatch, {"A": "supported", "source": 1, "quote": QUOTE})
+    _answers(monkeypatch, _one("supported"))
     r = fact_check.check_claim("c", FACT)
     assert (r["action"], r["source_url"]) == ("save", SITE)
 
@@ -80,7 +112,7 @@ def test_the_larger_model_judges_disagreements_and_confirms_rejections(monkeypat
     def complete(**kw):
         used.append(kw["model"])
         a = left.pop(0)
-        return json.dumps({"A": a, "B": a, "source": 1, "quote": QUOTE})
+        return json.dumps({**_one(a), "A": a, "B": a, "source": 1, "quote": QUOTE})
     monkeypatch.setattr(fact_check.llm_client, "complete", complete)
     monkeypatch.setattr(fact_check, "search", lambda query, sites: [{"url": SITE, "text": SOURCE}])
     assert fact_check.check_claim("c", FACT, wiki)["action"] == action
